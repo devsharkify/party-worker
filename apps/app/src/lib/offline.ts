@@ -10,16 +10,16 @@ export function registerServiceWorker(): void {
   if (typeof window === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
 
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker
       .register('/sw.js')
-      .then((registration) => {
-        console.log('[SW] Registered, scope:', registration.scope);
-      })
       .catch((err) => {
         console.warn('[SW] Registration failed:', err);
       });
-  });
+  };
+  // This runs after the app has started, usually after `load` has already fired.
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register);
 }
 
 /**

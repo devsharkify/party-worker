@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -10,9 +11,20 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ComplianceService } from "../compliance/compliance.service";
 import { OrgService } from "../org/org.service";
 import { PushService } from "../push/push.service";
-import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
+import { isOwnMedia, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 import { newId } from "../auth/crypto.util";
 import type { AuthUser } from "../auth/auth.types";
+
+/** The stored extension comes from the checked file type, never from the client's file name. */
+const EXT_BY_MIME: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+};
 
 @Injectable()
 export class CreativesService {
@@ -41,6 +53,10 @@ export class CreativesService {
 
   // ─── Worker submissions + approval ──────────────────────────────────────────
 
+  private mediaUrl(key: string): string {
+    return /^https?:\/\//.test(key) ? key : this.storage.publicUrl(key);
+  }
+
   private isGlobal(role: Role): boolean {
     return role === "hq_admin" || role === "state_admin";
   }
@@ -50,6 +66,11 @@ export class CreativesService {
     user: AuthUser,
     dto: { title: string; type?: "image" | "video"; sourceKey: string; thumbnailKey?: string; captionVariants: CaptionVariants; videoDurationSec?: number },
   ) {
+    for (const key of [dto.sourceKey, dto.thumbnailKey]) {
+      if (key && !isOwnMedia(this.storage, key)) {
+        throw new BadRequestException("Upload the file in the app first.");
+      }
+    }
     const submitter = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     return this.prisma.creative.create({
       data: {
@@ -80,7 +101,8 @@ export class CreativesService {
     if (!this.isGlobal(user.role)) {
       const me = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
       const subtree = await this.org.getDescendantIds(me.orgUnitId);
-      where = { ...where, submittedBy: { orgUnitId: { in: subtree } } };
+      // Their own submissions need another reviewer, so don't list them here.
+      where = { ...where, submittedById: { not: user.id }, submittedBy: { orgUnitId: { in: subtree } } };
     }
     const rows = await this.prisma.creative.findMany({
       where,
@@ -91,8 +113,11 @@ export class CreativesService {
       id: c.id,
       title: c.title,
       type: c.type,
-      sourceUrl: this.storage.publicUrl(c.sourceKey),
-      thumbnailUrl: c.thumbnailKey ? this.storage.publicUrl(c.thumbnailKey) : null,
+      sourceUrl: this.mediaUrl(c.sourceKey),
+      thumbnailUrl: c.thumbnailKey ? this.mediaUrl(c.thumbnailKey) : null,
+      mcmcCertified: c.mcmcCertified,
+      /** False while the MCMC certificate is missing; only HQ/state can add it. */
+      canApprove: this.compliance.checkPublish(c).allowed,
       videoDurationSec: c.videoDurationSec,
       captionVariants: c.captionVariants,
       submittedByName: c.submittedBy?.name ?? "Unknown",
@@ -109,6 +134,9 @@ export class CreativesService {
     if (!c) throw new NotFoundException("Submission not found.");
     if (c.submissionStatus !== "pending") throw new ForbiddenException("This submission was already reviewed.");
     if (this.isGlobal(user.role)) return c;
+    if (c.submittedById === user.id) {
+      throw new ForbiddenException("Someone else must review your own submission.");
+    }
     if (!LEADER_ROLES.includes(user.role)) throw new ForbiddenException("Not allowed to review.");
     const me = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     const subtree = await this.org.getDescendantIds(me.orgUnitId);
@@ -120,10 +148,12 @@ export class CreativesService {
 
   /** Approve a submission — publishes it to the feed for everyone. */
   async approveSubmission(user: AuthUser, creativeId: string, captionVariants?: CaptionVariants) {
-    await this.assertCanReview(user, creativeId);
+    // Same legal gate as an HQ publish: approval puts this in every worker's feed.
+    this.compliance.assertPublishable(await this.assertCanReview(user, creativeId));
     const updated = await this.prisma.creative.update({
       where: { id: creativeId },
       data: {
+        scheduledAt: null,
         submissionStatus: "approved",
         reviewedById: user.id,
         reviewedAt: new Date(),
@@ -164,13 +194,14 @@ export class CreativesService {
       title: c.title,
       status: c.submissionStatus,
       reviewNote: c.reviewNote,
-      thumbnailUrl: c.thumbnailKey ? this.storage.publicUrl(c.thumbnailKey) : null,
+      thumbnailUrl: c.thumbnailKey ? this.mediaUrl(c.thumbnailKey) : null,
       createdAt: c.createdAt.toISOString(),
     }));
   }
 
-  async storeUpload(buffer: Buffer, contentType: string, filename: string) {
-    const ext = filename.includes(".") ? filename.split(".").pop() : "bin";
+  async storeUpload(buffer: Buffer, contentType: string) {
+    const ext = EXT_BY_MIME[contentType];
+    if (!ext) throw new BadRequestException(`Unsupported file type: ${contentType}`);
     const key = `creatives/${newId()}.${ext}`;
     return this.storage.put(key, buffer, contentType);
   }
@@ -194,10 +225,15 @@ export class CreativesService {
   }
 
   async listAll() {
-    return this.prisma.creative.findMany({
+    const rows = await this.prisma.creative.findMany({
       orderBy: { createdAt: "desc" },
       include: { template: { select: { id: true, name: true } } },
     });
+    return rows.map((c) => ({
+      ...c,
+      sourceUrl: this.mediaUrl(c.sourceKey),
+      thumbnailUrl: c.thumbnailKey ? this.mediaUrl(c.thumbnailKey) : null,
+    }));
   }
 
   async get(id: string) {
@@ -219,9 +255,15 @@ export class CreativesService {
   async publish(id: string) {
     const c = await this.get(id);
     this.compliance.assertPublishable(c);
+    if (c.published) return c; // already live: do not notify every worker twice
     const updated = await this.prisma.creative.update({
       where: { id },
-      data: { published: true, publishedAt: new Date() },
+      data: {
+        published: true,
+        publishedAt: new Date(),
+        scheduledAt: null,
+        ...(c.submissionStatus ? { submissionStatus: "approved" as const } : {}),
+      },
     });
 
     if (c.isBreaking) {
@@ -253,7 +295,7 @@ export class CreativesService {
     await this.get(id);
     return this.prisma.creative.update({
       where: { id },
-      data: { published: false, publishedAt: null },
+      data: { published: false, publishedAt: null, scheduledAt: null },
     });
   }
 

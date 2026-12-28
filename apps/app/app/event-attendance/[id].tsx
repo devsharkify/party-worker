@@ -1,5 +1,5 @@
 import { ActivityIndicator, Image, StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import type { AttendanceRow } from "@pw/shared";
 import { useApi } from "../../src/hooks";
@@ -50,9 +50,12 @@ export default function EventAttendance() {
   const { t } = useTranslation();
   const { data, loading, error } = useApi<AttendanceRow[]>(`/events/${id}/attendance`);
 
+  const header = <Stack.Screen options={{ headerShown: true, title: t("events.attendance") }} />;
+
   if (loading && !data) {
     return (
       <View style={st.center}>
+        {header}
         <ActivityIndicator color={colors.primary} />
       </View>
     );
@@ -60,6 +63,7 @@ export default function EventAttendance() {
   if (error) {
     return (
       <View style={st.center}>
+        {header}
         <Text style={st.err}>{error}</Text>
       </View>
     );
@@ -67,6 +71,7 @@ export default function EventAttendance() {
 
   return (
     <Screen>
+      {header}
       <Text style={st.heading}>
         {t("events.attendance")} ({data?.length ?? 0})
       </Text>
@@ -80,7 +85,7 @@ export default function EventAttendance() {
 }
 
 const st = StyleSheet.create({
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cardMuted },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
   err: { color: colors.danger, fontFamily: fontFamily, textAlign: "center" },
   heading: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily: fontFamily, lineHeight: lh(18), marginBottom: 16 },
   empty: { color: colors.textMuted, textAlign: "center", marginTop: 40, fontSize: 15, fontFamily: fontFamily, lineHeight: lh(15) },
@@ -108,5 +113,5 @@ const st = StyleSheet.create({
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.sm },
   badgeOk: { backgroundColor: colors.success + "22" },
   badgePending: { backgroundColor: colors.textMuted + "22" },
-  badgeText: { fontSize: 11, fontWeight: "700", color: colors.textMuted, fontFamily: fontFamily },
+  badgeText: { fontSize: 12, fontWeight: "700", color: colors.textMuted, fontFamily: fontFamily },
 });

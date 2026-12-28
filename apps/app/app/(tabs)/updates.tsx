@@ -1,6 +1,8 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { useState, useCallback } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { LEADER_ROLES } from "@pw/shared";
@@ -56,6 +58,7 @@ const tx = (m: { te: string; en: string }, lang: Lang) => m[lang] ?? m.en;
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString();
 
 export default function Updates() {
+  const tabSpace = useTabBarSpace();
   const { t, i18n } = useTranslation();
   const lang = i18n.language as Lang;
   const { user } = useAuth();
@@ -74,7 +77,7 @@ export default function Updates() {
     <View style={st.fill}>
       <ScrollView
         style={st.fill}
-        contentContainerStyle={st.content}
+        contentContainerStyle={[st.content, { paddingBottom: tabSpace + 64 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -85,9 +88,6 @@ export default function Updates() {
           />
         }
       >
-        <Text style={st.screenTitle}>
-          {tx(L.title, lang)} / {L.title.en}
-        </Text>
 
         {/* WA Group join button */}
         {waGroup.data && (
@@ -95,7 +95,7 @@ export default function Updates() {
             onPress={() => Linking.openURL(waGroup.data!.link).catch(() => undefined)}
             style={({ pressed }) => [st.waBtn, pressed && { opacity: 0.75 }]}
           >
-            <Text style={st.waIcon}>💬</Text>
+            <Feather name="message-circle" size={18} color="#fff" />
             <Text style={st.waBtnText}>
               {waGroup.data.label ?? (lang === "te" ? "WhatsApp గ్రూప్‌లో చేరండి" : "Join WhatsApp Group")}
             </Text>
@@ -104,17 +104,17 @@ export default function Updates() {
 
         <View style={st.segWrap}>
           <Segment
-            label={`${tx(L.segAnnouncements, lang)} / ${L.segAnnouncements.en}`}
+            label={tx(L.segAnnouncements, lang)}
             active={segment === "announcements"}
             onPress={() => setSegment("announcements")}
           />
           <Segment
-            label={`${tx(L.segActivity, lang)} / ${L.segActivity.en}`}
+            label={tx(L.segActivity, lang)}
             active={segment === "activity"}
             onPress={() => setSegment("activity")}
           />
           <Segment
-            label={`${tx(L.segTasks, lang)} / ${L.segTasks.en}`}
+            label={tx(L.segTasks, lang)}
             active={segment === "tasks"}
             onPress={() => setSegment("tasks")}
           />
@@ -135,7 +135,7 @@ export default function Updates() {
 
       {isLeader && segment === "announcements" ? (
         <Pressable
-          style={st.fab}
+          style={[st.fab, { bottom: tabSpace }]}
           onPress={() => router.push("/compose-announcement" as any)}
         >
           <Feather name="edit-2" size={22} color="#fff" />
@@ -266,8 +266,8 @@ function TasksList({
     try {
       await api(`/booth-tasks/${taskId}/complete`, { method: "POST" });
       setDoneIds((prev) => new Set([...prev, taskId]));
-    } catch {
-      // Already done or error — ignore
+    } catch (e) {
+      toast.error((e as Error).message);
     }
   }
 
@@ -338,7 +338,7 @@ function RowSkeletons() {
 }
 
 const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.cardMuted },
+  fill: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 96 },
   fab: {
     position: "absolute",
@@ -356,7 +356,6 @@ const st = StyleSheet.create({
     shadowRadius: 4,
     elevation: 6,
   },
-  screenTitle: { fontSize: 22, fontWeight: "700", color: colors.text, marginBottom: 14, fontFamily: fontFamily, lineHeight: lh(22) },
 
   segWrap: {
     flexDirection: "row",
@@ -372,7 +371,7 @@ const st = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 9,
+    minHeight: 40,
     borderRadius: radius.pill,
   },
   segActive: { backgroundColor: colors.primary },
@@ -397,8 +396,7 @@ const st = StyleSheet.create({
   },
   skelRow: { flexDirection: "row", alignItems: "center", gap: 12 },
 
-  waBtn: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#25D366", borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 10, marginBottom: 12, alignSelf: "flex-start" },
-  waIcon: { fontSize: 16 },
+  waBtn: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#0F7A3D", borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 10, marginBottom: 12, alignSelf: "flex-start" },
   waBtnText: { color: "#fff", fontWeight: "700", fontSize: 14, fontFamily, lineHeight: lh(14) },
   doneBtn: { backgroundColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
   doneBtnText: { color: "#fff", fontWeight: "700", fontSize: 12, fontFamily, lineHeight: lh(12) },

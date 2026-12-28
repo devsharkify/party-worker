@@ -10,6 +10,7 @@ import type {
   TeamTier,
   TeamTierCounts,
   TeamTopPerformer,
+  UnitRank,
 } from "./teamstats.types";
 
 /** Roles that may view team dashboards (mirrors @pw/shared LEADER_ROLES, kept local). */
@@ -84,7 +85,7 @@ export class TeamStatsService {
     ] = await Promise.all([
       this.prisma.orgUnit.findUniqueOrThrow({
         where: { id: targetUnitId },
-        select: { name: true },
+        select: { name: true, parentId: true },
       }),
       this.prisma.user.count({ where: memberWhere }),
       this.prisma.user.count({
@@ -113,6 +114,7 @@ export class TeamStatsService {
     ]);
 
     const memberIds = memberIdRows.map((u) => u.id);
+    const rank = unit.parentId ? await this.unitRank(targetUnitId, unit.parentId, sevenDaysAgo) : null;
 
     // Reach + shares attributed to those members. ReachEvent links to a member via
     // its parent ShareEvent.userId; shares are simply the member's ShareEvents.
@@ -159,7 +161,24 @@ export class TeamStatsService {
       totalShares,
       byTier,
       topPerformers,
+      rank,
       childUnits,
+    };
+  }
+
+  /** Position among units of the same type under the same parent; equal points share a place. */
+  private async unitRank(unitId: string, parentId: string, activeSince: Date): Promise<UnitRank | null> {
+    const all = await this.childUnitStats(parentId, activeSince);
+    const me = all.find((u) => u.unitId === unitId);
+    if (!me) return null;
+    const peers = all.filter((u) => u.unitType === me.unitType);
+    const ahead = peers.filter((u) => u.weeklyPoints > me.weeklyPoints);
+    const next = ahead[ahead.length - 1];
+    return {
+      position: ahead.length + 1,
+      of: peers.length,
+      unitType: me.unitType,
+      next: next ? { unitName: next.unitName, pointsBehind: next.weeklyPoints - me.weeklyPoints } : null,
     };
   }
 

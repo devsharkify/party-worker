@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import {
   Body,
   Controller,
@@ -5,6 +6,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   Param,
   Post,
   Req,
@@ -14,6 +16,16 @@ import { ApiTags } from "@nestjs/swagger";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { ReachService } from "./reach.service";
 import { APP_ENV, type Env } from "../config/env";
+
+/** The destination can come from user-supplied data, so never print it raw. */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 interface HitBody {
   ip?: string;
@@ -34,6 +46,8 @@ interface HitBody {
 @ApiTags("redirect")
 @Controller("r")
 export class RedirectController {
+  private readonly log = new Logger("RedirectController");
+
   constructor(
     private readonly reach: ReachService,
     @Inject(APP_ENV) private readonly env: Env,
@@ -43,7 +57,9 @@ export class RedirectController {
 
   private verifyCfSecret(req: FastifyRequest): void {
     const incoming = req.headers["x-cf-secret"] as string | undefined;
-    if (incoming !== this.env.CF_WEBHOOK_SECRET) {
+    const given = createHash("sha256").update(incoming ?? "").digest();
+    const expected = createHash("sha256").update(this.env.CF_WEBHOOK_SECRET).digest();
+    if (!timingSafeEqual(given, expected)) {
       throw new ForbiddenException("Invalid CF webhook secret");
     }
   }
@@ -69,15 +85,22 @@ export class RedirectController {
         .send(
           `<!doctype html><html><head><meta charset="utf-8">` +
             `<meta property="og:title" content="myTRS"/>` +
-            `<meta property="og:image" content="${dest}"/>` +
-            `<meta http-equiv="refresh" content="0; url=${dest}"/>` +
+            `<meta property="og:image" content="${escapeHtml(dest)}"/>` +
+            `<meta http-equiv="refresh" content="0; url=${escapeHtml(dest)}"/>` +
             `</head><body></body></html>`,
         );
       return;
     }
 
-    await this.reach.recordTap(linkId, req.ip, ua);
-    reply.redirect(dest);
+    try {
+      await this.reach.recordTap(linkId, req.ip, ua);
+    } catch (e) {
+      // Counting must never stop the visitor from reaching the content.
+      this.log.error(`Could not record tap on ${linkId}: ${(e as Error).message}`);
+    }
+    // The status must be explicit: Nest has already set 200, and Fastify keeps it,
+    // which browsers show as a blank page.
+    reply.redirect(dest, 302);
   }
 
   // ─── CF edge webhook: resolve destination only (no side-effects) ────────────

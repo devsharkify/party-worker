@@ -1,4 +1,6 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { useEffect, useRef, useState } from "react";
+import { TIER_LABELS, TIER_THRESHOLDS } from "@pw/shared";
 import {
   AppState,
   KeyboardAvoidingView,
@@ -13,6 +15,7 @@ import {
   Text,
   TextInput,
   View,
+  Dimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { toast } from "sonner-native";
@@ -21,6 +24,7 @@ import type { ConsentState, MembershipCard, OrgMemberRow, ScoreSummary, SocialAc
 import { ConsentPurpose } from "@pw/shared";
 import { useAuth } from "../../src/auth/auth-context";
 import { useApi } from "../../src/hooks";
+import { openRazorpayCheckout, type RazorpaySignature } from "../../src/lib/razorpay";
 import { setLanguage } from "../../src/i18n";
 import { PrimaryButton } from "../../src/components/ui";
 import { SkeletonBlock } from "../../src/components/Skeleton";
@@ -28,7 +32,7 @@ import { QrPayload } from "../../src/components/QrPayload";
 import { Feather } from "@expo/vector-icons";
 import { RemoteImage } from "../../src/components/RemoteImage";
 import { WorkerBanner } from "../../src/components/WorkerBanner";
-import { colors, fontFamily, lh, radius, shadow, tierColor } from "../../src/theme";
+import { colors, fontFamily, lh, radius, shadow, tierColorOnDark } from "../../src/theme";
 
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
 const PLATFORM_ICON: Record<string, FeatherName> = {
@@ -54,13 +58,7 @@ interface MyAnalytics {
 }
 
 // Approximate points thresholds per tier (for progress bar)
-const TIER_MAX: Record<string, number> = {
-  karyakarta: 500,
-  sevak: 1000,
-  pramukh: 2500,
-  nayak: 5000,
-  ratna: 10000,
-};
+const SCREEN_W = Dimensions.get("window").width;
 
 const L = {
   scanHint: { te: "ధృవీకరణ కోసం స్కాన్ చేయండి", en: "Scan to verify membership" },
@@ -82,6 +80,7 @@ function toMsg(e: unknown, fallback: string): string {
 }
 
 export default function Profile() {
+  const tabSpace = useTabBarSpace();
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const router = useRouter();
@@ -123,7 +122,7 @@ export default function Profile() {
     const u = card.data;
     setEditName(u?.name ?? "");
     setEditDesignation(u?.designation ?? "");
-    setEditLang((lang as "te" | "en") ?? "te");
+    setEditLang((lang as "te" | "en") ?? "en");
     setEditError(undefined);
     setEditOpen(true);
   }
@@ -142,6 +141,7 @@ export default function Profile() {
           preferredLanguage: editLang,
         }),
       });
+      await setLanguage(editLang);
       await refreshUser();
       await card.reload();
       setEditOpen(false);
@@ -296,18 +296,15 @@ export default function Profile() {
   }
 
   // When the app returns to foreground after OAuth, fetch which channels appeared.
-  // If exactly 1 new channel: auto-confirm. If multiple: show picker. If 0: show manual button.
-  async function fetchAndMaybeAutoFinalize() {
+  // The worker always confirms: another worker's channel can appear at the same moment.
+  // If none appeared: show the manual button.
+  async function fetchIgChannels() {
     setBusy("ig-channels");
     try {
       const channels = await api<{ id: string; handle: string | null; name: string | null }[]>(
         "/social/postiz/pending-channels",
       );
-      if (channels.length === 1) {
-        await confirmChannel(channels[0].id);
-      } else {
-        setPendingChannels(channels);
-      }
+      setPendingChannels(channels);
     } catch {
       // Network error — leave postizPending=true so worker can tap "Complete Setup" manually.
     } finally {
@@ -325,8 +322,8 @@ export default function Profile() {
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active" || busyRef.current) return;
-      if (postizPendingRef.current) void fetchAndMaybeAutoFinalize();
-      if (ytPostizPendingRef.current) void fetchAndMaybeAutoFinalizeYt();
+      if (postizPendingRef.current) void fetchIgChannels();
+      if (ytPostizPendingRef.current) void fetchYtChannels();
     });
     return () => sub.remove();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -382,17 +379,13 @@ export default function Profile() {
     }
   }
 
-  async function fetchAndMaybeAutoFinalizeYt() {
+  async function fetchYtChannels() {
     setBusy("yt-channels");
     try {
       const channels = await api<{ id: string; handle: string | null; name: string | null }[]>(
         "/social/youtube/pending-channels",
       );
-      if (channels.length === 1) {
-        await confirmYtChannel(channels[0].id);
-      } else {
-        setYtPendingChannels(channels);
-      }
+      setYtPendingChannels(channels);
     } catch {
       // leave ytPostizPending=true so worker can tap manually
     } finally {
@@ -416,33 +409,42 @@ export default function Profile() {
   async function payMembership() {
     setBusy("pay");
     try {
-      const order = await api<{ orderId: string; amountInr: number; status: string }>(
-        "/payments/membership/start",
-        { method: "POST", body: JSON.stringify({}) },
-      );
+      const order = await api<{
+        orderId: string;
+        amountInr: number;
+        status: string;
+        provider: "mock" | "razorpay";
+        keyId: string | null;
+      }>("/payments/membership/start", { method: "POST", body: JSON.stringify({}) });
 
-      if (order.orderId.startsWith("mock_order_")) {
-        await api("/payments/membership/verify", {
-          method: "POST",
-          body: JSON.stringify({ orderId: order.orderId }),
-        });
-        await Promise.all([card.reload(), refreshUser()]);
-        return;
+      let signature: RazorpaySignature | undefined;
+      if (order.provider === "razorpay") {
+        if (Platform.OS !== "web") {
+          toast.info(
+            lang === "te"
+              ? "సభ్యత్వ చెల్లింపు వెబ్‌సైట్‌లో చేయవచ్చు."
+              : "Membership payment is available on the website.",
+          );
+          return;
+        }
+        if (!order.keyId) throw new Error("Payments are not configured.");
+        const paid = await openRazorpayCheckout(order.keyId, order.orderId);
+        if (!paid) return; // closed without paying
+        signature = paid;
       }
 
-      const razorpayUrl = `https://rzp.io/i/${order.orderId}`;
-      const canOpen = await Linking.canOpenURL(razorpayUrl);
-      if (canOpen) {
-        await Linking.openURL(razorpayUrl);
-      } else {
-        toast.success(`Pay ₹${order.amountInr} at: ${razorpayUrl}`);
-      }
-
-      await api("/payments/membership/verify", {
+      const result = await api<{ success: boolean }>("/payments/membership/verify", {
         method: "POST",
-        body: JSON.stringify({ orderId: order.orderId }),
+        body: JSON.stringify({ orderId: order.orderId, ...(signature ? { signature } : {}) }),
       });
+      if (!result.success) {
+        throw new Error(
+          lang === "te" ? "చెల్లింపు ధృవీకరణ విఫలమైంది." : "Payment could not be verified.",
+        );
+      }
       await Promise.all([card.reload(), refreshUser()]);
+    } catch (e: unknown) {
+      toast.error(toMsg(e, "Payment failed. Please try again."));
     } finally {
       setBusy(undefined);
     }
@@ -450,7 +452,7 @@ export default function Profile() {
 
   const c = card.data;
   const sum = summary.data;
-  const accent = c ? tierColor[c.tier] ?? colors.primary : colors.primary;
+  const accent = c ? tierColorOnDark[c.tier] ?? colors.gold : colors.gold;
   const anyRefreshing = card.refreshing || summary.refreshing || social.refreshing;
 
   function refreshAll() {
@@ -459,8 +461,8 @@ export default function Profile() {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: colors.cardMuted }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+      style={{ flex: 1, backgroundColor: colors.bg }}
+      contentContainerStyle={{ padding: 16, paddingBottom: tabSpace }}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
@@ -474,10 +476,10 @@ export default function Profile() {
       {/* ===== Membership card ===== */}
       {c ? (
         <View style={[st.memCard, shadow]}>
-          {/* Pink top bar */}
+          {/* Party name and tier */}
           <View style={st.cardTopBar}>
             <View style={st.cardTopLeft}>
-              <Text style={st.cardBrand}>★ myTRS</Text>
+              <Text style={st.cardBrand}>myTRS</Text>
               <Text style={st.cardBrandSub}>Telangana Rakshana Sena</Text>
             </View>
             <View style={[st.tierBadge, { backgroundColor: accent }]}>
@@ -517,7 +519,7 @@ export default function Profile() {
           {/* QR section */}
           <View style={st.qrSection}>
             <View style={st.qrBox}>
-              <QrPayload value={c.qrPayload} size={120} color="#fff" />
+              <QrPayload value={c.qrPayload} size={120} color={colors.primaryDark} />
             </View>
             <View style={st.qrMeta}>
               <Text style={st.scanHint}>{L.scanHint[lang as "te" | "en"] ?? L.scanHint.en}</Text>
@@ -530,7 +532,7 @@ export default function Profile() {
                 <Text
                   style={[
                     st.statusText,
-                    { color: c.membershipActive ? colors.gold : "#ef4444" },
+                    { color: c.membershipActive ? colors.gold : "#FCA5A5" },
                   ]}
                 >
                   {c.membershipActive ? "● " + t("membership.paid") : "○ " + t("membership.fee")}
@@ -569,7 +571,7 @@ export default function Profile() {
       {/* ===== Edit profile button ===== */}
       <Pressable onPress={openEditModal} style={({ pressed }) => [st.editProfileBtn, pressed && { opacity: 0.75 }]}>
         <Feather name="edit-2" size={14} color={colors.primary} />
-        <Text style={st.editProfileBtnText}>Edit Profile</Text>
+        <Text style={st.editProfileBtnText}>{lang === "te" ? "ప్రొఫైల్ సవరించండి" : "Edit Profile"}</Text>
       </Pressable>
 
       {/* ===== Leader Dashboard entry (leaders only) ===== */}
@@ -583,8 +585,8 @@ export default function Profile() {
               <Feather name="bar-chart-2" size={16} color={colors.gold} />
             </View>
             <View>
-              <Text style={st.leaderEntryTitle}>Leader Dashboard</Text>
-              <Text style={st.leaderEntrySub}>Team stats, top performers &amp; activity</Text>
+              <Text style={st.leaderEntryTitle}>{lang === "te" ? "నాయకుల డాష్‌బోర్డ్" : "Leader Dashboard"}</Text>
+              <Text style={st.leaderEntrySub}>{lang === "te" ? "టీమ్ పనితీరు, టాప్ కార్యకర్తలు" : "Team stats, top performers & activity"}</Text>
             </View>
           </View>
           <Feather name="chevron-right" size={18} color={colors.textMuted} />
@@ -596,8 +598,8 @@ export default function Profile() {
         <View style={st.bannerSection}>
           <View style={st.bannerSectionHeader}>
             <Feather name="instagram" size={15} color={colors.primary} />
-            <Text style={st.bannerSectionTitle}>My Campaign Banner</Text>
-            <Text style={st.bannerSectionSub}>Shown when you share</Text>
+            <Text style={st.bannerSectionTitle}>{lang === "te" ? "నా ప్రచార బ్యానర్" : "My Campaign Banner"}</Text>
+            <Text style={st.bannerSectionSub}>{lang === "te" ? "షేర్ చేసినప్పుడు కనిపిస్తుంది" : "Shown when you share"}</Text>
           </View>
           <View style={st.bannerPreviewRow}>
             {/* Scaled-down strip banner preview (1080×140) */}
@@ -615,7 +617,7 @@ export default function Profile() {
                   weeklyLeaguePoints: sum?.weeklyLeaguePoints,
                   lifetimeReputation: sum?.lifetimeReputation,
                 }}
-                width={300}
+                width={Math.min(300, SCREEN_W - 72)}
               />
             </View>
             <View style={st.bannerInfoCol}>
@@ -649,7 +651,7 @@ export default function Profile() {
         >
           <View style={st.modalSheet}>
             <View style={st.modalHeader}>
-              <Text style={st.modalTitle}>Edit Profile</Text>
+              <Text style={st.modalTitle}>{lang === "te" ? "ప్రొఫైల్ సవరించండి" : "Edit Profile"}</Text>
               <Pressable onPress={() => setEditOpen(false)} hitSlop={8} style={({ pressed }) => pressed && { opacity: 0.75 }}>
                 <Feather name="x" size={22} color={colors.textMuted} />
               </Pressable>
@@ -700,7 +702,7 @@ export default function Profile() {
 
             <Text style={st.modalLabel}>Preferred Language</Text>
             <View style={{ flexDirection: "row", gap: 8, marginBottom: 20 }}>
-              {(["te", "en"] as const).map((l) => (
+              {(["en", "te"] as const).map((l) => (
                 <Pressable
                   key={l}
                   onPress={() => setEditLang(l)}
@@ -820,7 +822,7 @@ export default function Profile() {
                 </Text>
                 <PrimaryButton
                   title={busy === "ig-channels" ? "Checking…" : "I've Connected — Complete Setup"}
-                  onPress={fetchAndMaybeAutoFinalize}
+                  onPress={fetchIgChannels}
                   loading={busy === "ig-channels" || busy === "ig-finalize"}
                 />
               </>
@@ -900,7 +902,7 @@ export default function Profile() {
                 </Text>
                 <PrimaryButton
                   title={busy === "yt-channels" ? "Checking…" : "I've Connected — Complete Setup"}
-                  onPress={fetchAndMaybeAutoFinalizeYt}
+                  onPress={fetchYtChannels}
                   loading={busy === "yt-channels" || busy === "yt-finalize"}
                 />
               </>
@@ -961,7 +963,7 @@ export default function Profile() {
       <View style={st.section}>
         <Text style={st.sectionTitle}>{t("common.language")}</Text>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          {(["te", "en"] as const).map((l) => (
+          {(["en", "te"] as const).map((l) => (
             <Pressable
               key={l}
               onPress={() => setLanguage(l)}
@@ -1006,24 +1008,33 @@ export default function Profile() {
   );
 }
 
+const tierStart = (tier: string) => TIER_THRESHOLDS.find((x) => x.tier === tier)?.min ?? 0;
+
 function TierProgressBar({ sum, accent }: { sum: ScoreSummary; accent: string }) {
+  const te = useTranslation().i18n.language !== "en";
+  const lang = te ? "te" : "en";
   const tier = sum.tier ?? "karyakarta";
-  const maxPts = TIER_MAX[tier] ?? 1000;
-  const progress = Math.min(sum.lifetimeReputation / maxPts, 1);
+  // How far from the start of this tier to the start of the next one.
+  const from = tierStart(tier);
+  const to = sum.nextTier ? tierStart(sum.nextTier) : from;
+  const progress = to > from ? Math.min(Math.max((sum.lifetimeReputation - from) / (to - from), 0), 1) : 1;
   const pct = Math.round(progress * 100);
 
   return (
     <View style={st.progressWrap}>
       <View style={st.progressLabelRow}>
         <Text style={st.progressLabel}>
-          Tier: <Text style={[st.progressTierName, { color: accent }]}>{tier}</Text>
+          {te ? "స్థాయి: " : "Tier: "}
+          <Text style={[st.progressTierName, { color: accent }]}>{TIER_LABELS[tier][lang]}</Text>
         </Text>
         {sum.nextTier ? (
           <Text style={st.progressNext}>
-            {sum.pointsToNextTier} pts to {sum.nextTier}
+            {te
+              ? `${TIER_LABELS[sum.nextTier].te} స్థాయికి ఇంకా ${sum.pointsToNextTier}`
+              : `${sum.pointsToNextTier} points to ${TIER_LABELS[sum.nextTier].en}`}
           </Text>
         ) : (
-          <Text style={st.progressNext}>Max tier reached!</Text>
+          <Text style={st.progressNext}>{te ? "అత్యున్నత స్థాయి" : "Highest tier reached"}</Text>
         )}
       </View>
       <View style={st.progressTrack}>
@@ -1119,7 +1130,7 @@ function PrivacyConsentSection({
 }) {
   const purposes = ConsentPurpose.options;
   const { t, i18n } = useTranslation();
-  const clang = (i18n.language as "te" | "en") ?? "te";
+  const clang = (i18n.language as "te" | "en") ?? "en";
 
   return (
     <View style={st.section}>
@@ -1213,7 +1224,7 @@ const st = StyleSheet.create({
   },
   cardTopLeft: { flex: 1 },
   cardBrand: { color: "#fff", fontWeight: "900", fontSize: 16, letterSpacing: 0.5, fontFamily: fontFamily, lineHeight: lh(16) },
-  cardBrandSub: { color: "rgba(255,255,255,0.75)", fontSize: 11, marginTop: 1, fontFamily: fontFamily, lineHeight: lh(11) },
+  cardBrandSub: { color: "rgba(255,255,255,0.75)", fontSize: 12, marginTop: 1, fontFamily: fontFamily, lineHeight: lh(12) },
   tierBadge: {
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -1256,7 +1267,7 @@ const st = StyleSheet.create({
     paddingVertical: 12,
   },
   lockedFieldText: { color: colors.textMuted, fontSize: 14, fontWeight: "600", fontFamily, lineHeight: lh(14), flex: 1 },
-  lockedFieldHint: { color: colors.textMuted, fontSize: 11, fontFamily, lineHeight: lh(11), marginTop: 4, marginBottom: 12, opacity: 0.8 },
+  lockedFieldHint: { color: colors.textMuted, fontSize: 12, fontFamily, lineHeight: lh(12), marginTop: 4, marginBottom: 12, opacity: 0.8 },
   memName: { color: "#fff", fontSize: 20, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(20) },
   memSub: { color: colors.textMutedOnDark, fontSize: 13, marginTop: 1, fontFamily: fontFamily, lineHeight: lh(13) },
   boothRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 },
@@ -1283,7 +1294,7 @@ const st = StyleSheet.create({
     paddingVertical: 6,
   },
   statusText: { fontWeight: "700", fontSize: 13, fontFamily: fontFamily, lineHeight: lh(13) },
-  memberId: { color: colors.borderOnDark, fontSize: 11, fontWeight: "600", letterSpacing: 0.3, fontFamily: fontFamily, lineHeight: lh(11) },
+  memberId: { color: colors.textMutedOnDark, fontSize: 12, fontWeight: "600", letterSpacing: 0.3, fontFamily: fontFamily, lineHeight: lh(12) },
   cardErr: { color: colors.textMutedOnDark, textAlign: "center", marginBottom: 12, fontFamily: fontFamily },
   smallRetry: {
     backgroundColor: colors.primary,
@@ -1355,7 +1366,7 @@ const st = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  rankChipLabel: { fontSize: 11, color: colors.textMuted, fontFamily: fontFamily, lineHeight: lh(11) },
+  rankChipLabel: { fontSize: 12, color: colors.textMuted, fontFamily: fontFamily, lineHeight: lh(12) },
   rankChipVal: { fontSize: 15, fontWeight: "700", color: colors.navy, fontFamily: fontFamily, lineHeight: lh(15) },
   connectedRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   connected: { color: colors.success, fontWeight: "700", fontFamily: fontFamily },
@@ -1414,14 +1425,14 @@ const st = StyleSheet.create({
     borderColor: colors.border,
   },
   reachBestLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
     color: colors.textMuted,
     textTransform: "uppercase",
     letterSpacing: 0.4,
     marginBottom: 2,
     fontFamily: fontFamily,
-    lineHeight: lh(11),
+    lineHeight: lh(12),
   },
   reachBestTitle: { fontSize: 15, fontWeight: "700", color: colors.text, fontFamily: fontFamily, lineHeight: lh(15) },
   reachBestReach: { fontSize: 13, fontWeight: "600", color: colors.primaryDark, marginTop: 3, fontFamily: fontFamily, lineHeight: lh(13) },
@@ -1592,16 +1603,17 @@ const st = StyleSheet.create({
     fontFamily: fontFamily,
   },
   consentUpdated: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.primary,
     fontWeight: "600",
     marginTop: 2,
     fontFamily: fontFamily,
-    lineHeight: lh(11),
+    lineHeight: lh(12),
   },
 
   // ── Campaign Banner section ──────────────────────────────────────────────
   bannerSection: {
+    marginTop: 14,
     backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: 16,
@@ -1625,10 +1637,10 @@ const st = StyleSheet.create({
     lineHeight: lh(15),
   },
   bannerSectionSub: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.textMuted,
     fontFamily: fontFamily,
-    lineHeight: lh(11),
+    lineHeight: lh(12),
   },
   bannerPreviewRow: {
     flexDirection: "column",
@@ -1673,11 +1685,11 @@ const st = StyleSheet.create({
     borderColor: colors.trsNavy + "30",
   },
   bannerTagText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "700",
     color: colors.trsNavy,
     fontFamily: fontFamily,
-    lineHeight: lh(10),
+    lineHeight: lh(12),
     textTransform: "uppercase",
   },
 });

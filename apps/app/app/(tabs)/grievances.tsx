@@ -1,3 +1,4 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,6 +13,7 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
 import type {
   AreaGrievanceSummary,
   CreateGrievanceDto,
@@ -202,6 +204,7 @@ function PhotoPicker({
   onClear: () => void;
   uploading: boolean;
 }) {
+  const { i18n } = useTranslation();
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   if (Platform.OS !== "web") {
@@ -237,7 +240,7 @@ function PhotoPicker({
     return (
       <Pressable style={st.photoAddBtn} onPress={() => { void pickNative(); }}>
         <Feather name="camera" size={22} color={colors.primary} />
-        <Text style={st.photoAddText}>Add photo</Text>
+        <Text style={st.photoAddText}>{i18n.language !== "en" ? "ఫోటో జోడించండి" : "Add photo"}</Text>
       </Pressable>
     );
   }
@@ -274,7 +277,7 @@ function PhotoPicker({
           onPress={() => (fileRef.current as unknown as HTMLInputElement | null)?.click()}
         >
           <Feather name="camera" size={22} color={colors.primary} />
-          <Text style={st.photoAddText}>Add photo</Text>
+          <Text style={st.photoAddText}>{i18n.language !== "en" ? "ఫోటో జోడించండి" : "Add photo"}</Text>
         </Pressable>
       )}
     </View>
@@ -295,6 +298,7 @@ function LocationPicker({
   lng: number | null;
   onLocation: (loc: { text: string; lat?: number; lng?: number }) => void;
 }) {
+  const { i18n } = useTranslation();
   const [locating, setLocating] = useState(false);
 
   async function getGps() {
@@ -338,7 +342,7 @@ function LocationPicker({
         style={[st.input, { flex: 1 }]}
         value={location}
         onChangeText={(v) => onLocation({ text: v })}
-        placeholder="Area / street name (optional)"
+        placeholder={i18n.language !== "en" ? "ప్రాంతం / వీధి పేరు" : "Area or street name"}
         placeholderTextColor={colors.textMuted}
       />
       <Pressable
@@ -349,7 +353,7 @@ function LocationPicker({
         {locating ? (
           <ActivityIndicator color="#fff" size="small" />
         ) : (
-          <Text style={st.gpsBtnText}>📍 GPS</Text>
+          <Text style={st.gpsBtnText}>GPS</Text>
         )}
       </Pressable>
     </View>
@@ -360,7 +364,8 @@ function LocationPicker({
 // Main screen
 // ---------------------------------------------------------------------------
 export default function Grievances() {
-  const { t } = useTranslation();
+  const tabSpace = useTabBarSpace();
+  const { t, i18n } = useTranslation();
   const { api } = useAuth();
   const mine = useApi<GrievanceSummary[]>("/grievances/mine");
   const area = useApi<AreaGrievanceSummary[]>("/grievances/area");
@@ -380,6 +385,17 @@ export default function Grievances() {
   const [done, setDone] = useState(false);
   const [activeTab, setActiveTab] = useState<"mine" | "area">("mine");
 
+  /** Drop the preview so a failed photo never looks attached. */
+  function photoFailed() {
+    setPhotoDataUrl(null);
+    setPhotoKey(null);
+    toast.error(
+      i18n.language === "en"
+        ? "Photo upload failed. Please add it again."
+        : "ఫోటో అప్‌లోడ్ విఫలమైంది. మళ్లీ జోడించండి.",
+    );
+  }
+
   async function handlePhoto(file: File) {
     const reader = new FileReader();
     reader.onload = (e) => setPhotoDataUrl(e.target?.result as string);
@@ -396,7 +412,7 @@ export default function Grievances() {
       });
       setPhotoKey(result.key);
     } catch {
-      // keep preview, skip key
+      photoFailed();
     } finally {
       setPhotoUploading(false);
     }
@@ -415,7 +431,7 @@ export default function Grievances() {
       });
       setPhotoKey(result.key);
     } catch {
-      // keep preview, skip key
+      photoFailed();
     } finally {
       setPhotoUploading(false);
     }
@@ -456,13 +472,15 @@ export default function Grievances() {
       setDone(true);
       mine.reload();
       area.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Screen>
+    <Screen bottomSpace={tabSpace}>
       {/* ---- New grievance form ---- */}
       <Card>
         <Text style={st.formTitle}>{t("grievances.newTitle")}</Text>
@@ -490,7 +508,7 @@ export default function Grievances() {
         />
 
         {/* Photo */}
-        <Text style={st.label}>Photo (optional)</Text>
+        <Text style={st.label}>{i18n.language !== "en" ? "ఫోటో (ఐచ్ఛికం)" : "Photo (optional)"}</Text>
         <PhotoPicker
           photoDataUrl={photoDataUrl}
           onPhoto={handlePhoto}
@@ -500,7 +518,7 @@ export default function Grievances() {
         />
 
         {/* Location */}
-        <Text style={st.label}>Location (optional)</Text>
+        <Text style={st.label}>{i18n.language !== "en" ? "ప్రదేశం (ఐచ్ఛికం)" : "Location (optional)"}</Text>
         <LocationPicker location={location} lat={lat} lng={lng} onLocation={handleLocation} />
         {lat != null && lng != null && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -514,7 +532,7 @@ export default function Grievances() {
           style={st.input}
           value={citizenName}
           onChangeText={setCitizenName}
-          placeholder="Optional"
+          placeholder={i18n.language !== "en" ? "ఐచ్ఛికం" : "Optional"}
           placeholderTextColor={colors.textMuted}
         />
 
@@ -524,12 +542,12 @@ export default function Grievances() {
           value={citizenPhone}
           onChangeText={setCitizenPhone}
           keyboardType="phone-pad"
-          placeholder="Optional"
+          placeholder={i18n.language !== "en" ? "ఐచ్ఛికం" : "Optional"}
           placeholderTextColor={colors.textMuted}
         />
 
         <View style={{ marginTop: 16 }}>
-          <PrimaryButton title={t("grievances.submit")} onPress={submit} loading={busy} />
+          <PrimaryButton title={t("grievances.submit")} onPress={submit} loading={busy} disabled={photoUploading} />
         </View>
         {done ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 }}>
@@ -736,7 +754,7 @@ const ss = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: colors.primary,
   },
-  stepDotText: { fontSize: 10, fontWeight: "700", color: "#fff", fontFamily: fontFamily, lineHeight: lh(10) },
+  stepDotText: { fontSize: 12, fontWeight: "700", color: "#fff", fontFamily: fontFamily, lineHeight: lh(12) },
   stepLine: {
     flex: 1,
     height: 2,

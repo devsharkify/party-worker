@@ -4,7 +4,7 @@ import { te } from "./te";
 
 export type { Catalog } from "./en";
 
-export const DEFAULT_LANGUAGE: Language = "te";
+export const DEFAULT_LANGUAGE: Language = "en";
 export const SUPPORTED_LANGUAGES: Language[] = ["te", "en"];
 
 /** i18next-compatible resource bundle. */

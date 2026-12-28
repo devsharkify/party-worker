@@ -84,7 +84,7 @@ function parseRss(xml: string, maxItems: number): RssItem[] {
     const guidTag = /<guid[^>]*>([^<]+)<\/guid>/i.exec(blob);
     const link = (linkTag?.[1] ?? guidTag?.[1] ?? "").trim();
 
-    if (!link) continue;
+    if (!/^https?:\/\//i.test(link)) continue;
 
     const title = extractTag(blob, "title");
     if (!title) continue;
@@ -166,16 +166,17 @@ export class NewsScraperService {
     });
     if (existing) return false;
 
-    const publishedAt = item.pubDate ? new Date(item.pubDate) : new Date();
-    // Clamp future dates to now
-    const safeDate = publishedAt > new Date() ? new Date() : publishedAt;
+    // Feeds send missing, unreadable and future dates; all of those become "now".
+    const now = new Date();
+    const parsed = item.pubDate ? new Date(item.pubDate) : now;
+    const safeDate = Number.isNaN(parsed.getTime()) || parsed > now ? now : parsed;
 
     await this.prisma.newsItem.create({
       data: {
         handle,
         title: item.title.slice(0, 500),
         body: item.description.slice(0, 3000),
-        imageUrl: item.imageUrl ?? null,
+        imageUrl: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : null,
         sourceUrl: item.link,
         publishedAt: safeDate,
         status: "published",

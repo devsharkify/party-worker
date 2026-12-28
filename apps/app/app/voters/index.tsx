@@ -8,13 +8,15 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { SkeletonBlock } from "../../src/components/Skeleton";
 import { FieldDutyCard } from "../../src/components/FieldDutyCard";
+import { forgetVoterRoll } from "../../src/lib/local-cache";
 import { colors, fontFamily, lh, radius, shadow } from "../../src/theme";
 import {
   UNIT_TYPE_LABELS,
@@ -30,7 +32,7 @@ export default function VotersHub() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
 
   const [access, setAccess] = useState<VoterAccess | null>(null);
   const [units, setUnits] = useState<VoterUnit[]>([]);
@@ -51,6 +53,8 @@ export default function VotersHub() {
         setAccess(acc);
         if (acc.enabled) {
           setUnits(await api<VoterUnit[]>("/voters/units"));
+        } else {
+          await forgetVoterRoll();
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -91,13 +95,7 @@ export default function VotersHub() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       {loading ? (
         <View style={{ padding: 20 }}>
@@ -195,6 +193,18 @@ export default function VotersHub() {
               onPress={() => router.push("/voters/my-changes")}
             />
           </View>
+          <View style={st.actionRow}>
+            <ActionTile
+              icon="rotate-cw"
+              label={lang === "te" ? "మళ్లీ కలవాలి" : "Visit again"}
+              onPress={() => router.push("/voters/revisit")}
+            />
+            <ActionTile
+              icon="mic"
+              label={lang === "te" ? "అడగండి" : "Ask"}
+              onPress={() => router.push(askHref(access))}
+            />
+          </View>
 
           {/* Field duty — live location sharing while on the ground */}
           <FieldDutyCard />
@@ -255,6 +265,13 @@ export default function VotersHub() {
   );
 }
 
+/** Someone in charge of one booth asks about that booth; others about their own voters. */
+function askHref(access: VoterAccess | null): Href {
+  const unit = access?.scopeUnit;
+  if (unit?.type !== "booth") return "/voters/ask";
+  return { pathname: "/voters/ask", params: { boothId: unit.id, name: unit.name } };
+}
+
 function ActionTile({
   icon,
   label,
@@ -276,12 +293,6 @@ function ActionTile({
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
   content: { padding: 16, paddingBottom: 40 },
 
   lockedWrap: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
@@ -300,7 +311,7 @@ const st = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 10,
     backgroundColor: colors.primary, borderRadius: radius.lg, padding: 14, marginBottom: 14, ...shadow,
   },
-  scopeLabel: { color: colors.textMutedOnDark, fontSize: 11, fontFamily, lineHeight: lh(11) },
+  scopeLabel: { color: colors.textMutedOnDark, fontSize: 12, fontFamily, lineHeight: lh(12) },
   scopeName: { color: "#fff", fontSize: 15, fontWeight: "700", fontFamily, lineHeight: lh(15) },
 
   searchBar: {

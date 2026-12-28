@@ -66,7 +66,8 @@ export class RazorpayPaymentProvider implements PaymentProvider {
         // Razorpay expects paise (1 INR = 100 paise)
         amount: Math.round(input.amountInr * 100),
         currency: "INR",
-        receipt: input.userId,
+        // Razorpay caps receipt at 40 characters.
+        receipt: input.userId.slice(0, 40),
       }),
     });
 
@@ -87,7 +88,10 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       let razorpaySignature: string;
 
       try {
-        const parsed = JSON.parse(signature) as { paymentId: string; razorpaySignature: string };
+        const parsed = JSON.parse(signature) as { paymentId?: unknown; razorpaySignature?: unknown };
+        if (typeof parsed.paymentId !== "string" || typeof parsed.razorpaySignature !== "string") {
+          throw new Error("missing fields");
+        }
         paymentId = parsed.paymentId;
         razorpaySignature = parsed.razorpaySignature;
       } catch {
@@ -99,12 +103,13 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       const expectedHmac = crypto
         .createHmac("sha256", keySecret)
         .update(`${orderId}|${paymentId}`)
-        .digest("hex");
+        .digest();
 
-      const valid = crypto.timingSafeEqual(
-        Buffer.from(expectedHmac, "hex"),
-        Buffer.from(razorpaySignature, "hex"),
-      );
+      // timingSafeEqual throws on different lengths, so a malformed signature
+      // has to be rejected before the comparison.
+      const given = Buffer.from(razorpaySignature, "hex");
+      const valid =
+        given.length === expectedHmac.length && crypto.timingSafeEqual(expectedHmac, given);
 
       this.log.log(`HMAC verify orderId=${orderId} paymentId=${paymentId} valid=${valid}`);
       return { success: valid, ref: paymentId };

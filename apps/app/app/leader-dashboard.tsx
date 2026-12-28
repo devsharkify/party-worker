@@ -13,9 +13,9 @@ import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { SafeAreaView } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 
+import { ScreenHeader } from "../src/components/ScreenHeader";
 import { useApi } from "../src/hooks";
 import { useAuth } from "../src/auth/auth-context";
 import { colors, fontFamily, lh, radius, shadow, tierColor } from "../src/theme";
@@ -41,7 +41,15 @@ interface ChildUnitStat {
   weeklyPoints: number;
 }
 
+interface UnitRank {
+  position: number;
+  of: number;
+  unitType: string;
+  next: { unitName: string; pointsBehind: number } | null;
+}
+
 interface TeamStats {
+  rank: UnitRank | null;
   unitId: string;
   unitName: string;
   memberCount: number;
@@ -94,6 +102,7 @@ function TopPerformerRow({
   points: number;
   rank: number;
 }) {
+  const lang = useTranslation().i18n.language !== "en" ? "te" : "en";
   const tierC = (tierColor as Record<string, string>)[tier] ?? colors.textMuted;
   const initial = name.trim().charAt(0).toUpperCase() || "?";
   const rankColors = ["#FFB300", "#94a3b8", "#fb923c"];
@@ -111,7 +120,7 @@ function TopPerformerRow({
       </View>
       <View style={s.pointsWrap}>
         <Text style={s.pointsVal}>{points}</Text>
-        <Text style={s.pointsLabel}>pts</Text>
+        <Text style={s.pointsLabel}>{lang === "te" ? "పాయింట్లు" : "points"}</Text>
       </View>
     </View>
   );
@@ -166,6 +175,12 @@ function ActivityRow({ item, lang }: { item: ActivityItem; lang: "te" | "en" }) 
 
 // ─── report card text ────────────────────────────────────────────────────────
 
+/** "Rank #3 of 12", the line leaders compare each other by. Pointless with no neighbours. */
+function rankLine(rank: UnitRank | null, lang: "te" | "en"): string | null {
+  if (!rank || rank.of < 2) return null;
+  return lang === "te" ? `ఈ వారం ర్యాంక్: #${rank.position} / ${rank.of}` : `Rank this week: #${rank.position} of ${rank.of}`;
+}
+
 /** WhatsApp-forwardable weekly report — the leader's trophy, his Monday forward. */
 function buildReportText(s: TeamStats, lang: "te" | "en"): string {
   const pct = s.memberCount > 0 ? Math.round((s.activeMembers / s.memberCount) * 100) : 0;
@@ -175,6 +190,7 @@ function buildReportText(s: TeamStats, lang: "te" | "en"): string {
     .join("  ");
   const deadUnits = s.childUnits.filter((u) => u.weeklyPoints === 0 && u.activeMembers === 0);
   const bestUnit = s.childUnits[0];
+  const rank = rankLine(s.rank, lang);
   const date = new Date().toLocaleDateString(lang === "te" ? "te-IN" : "en-IN", {
     day: "numeric",
     month: "short",
@@ -186,6 +202,7 @@ function buildReportText(s: TeamStats, lang: "te" | "en"): string {
       `👥 సభ్యులు: ${s.memberCount} | ఈ వారం యాక్టివ్: ${s.activeMembers} (${pct}%)`,
       `📣 షేర్లు: ${s.totalShares} | రీచ్: ${s.totalReach}`,
     ];
+    if (rank) lines.push(`${rank}`);
     if (top) lines.push(`🏆 టాప్: ${top}`);
     if (bestUnit) lines.push(`🥇 బెస్ట్ యూనిట్: ${bestUnit.unitName} (${bestUnit.weeklyPoints})`);
     if (deadUnits.length > 0) lines.push(`⚠️ సున్నా యాక్టివిటీ యూనిట్లు: ${deadUnits.length}`);
@@ -197,6 +214,7 @@ function buildReportText(s: TeamStats, lang: "te" | "en"): string {
     `👥 Members: ${s.memberCount} | Active this week: ${s.activeMembers} (${pct}%)`,
     `📣 Shares: ${s.totalShares} | Reach: ${s.totalReach}`,
   ];
+  if (rank) lines.push(`🏁 ${rank}`);
   if (top) lines.push(`🏆 Top: ${top}`);
   if (bestUnit) lines.push(`🥇 Best unit: ${bestUnit.unitName} (${bestUnit.weeklyPoints})`);
   if (deadUnits.length > 0) lines.push(`⚠️ Zero-activity units: ${deadUnits.length}`);
@@ -210,7 +228,7 @@ export default function LeaderDashboardScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const ll = (k: keyof typeof L) => L[k][lang] ?? L[k].en;
 
   // The rich subtree rollup the API always had — now actually used.
@@ -250,22 +268,16 @@ export default function LeaderDashboardScreen() {
   }
 
   return (
-    <SafeAreaView style={s.safe} edges={["top"]}>
+    <View style={s.fill}>
       {/* Header */}
-      <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]} hitSlop={8}>
-          <Feather name="arrow-left" size={20} color="#fff" />
-        </Pressable>
-        <Text style={s.headerTitle}>{ll("title")}</Text>
-        <View style={{ width: 36 }} />
-      </View>
+      <ScreenHeader title={ll("title")} />
 
       <ScrollView style={s.fill} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
 
         {/* My Team summary — captured as the shareable report-card image */}
         <View ref={cardRef} collapsable={false}>
         <LinearGradient
-          colors={[colors.navy, "#2a1a3e"]}
+          colors={[colors.primary, colors.primaryDark]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={s.teamCard}
@@ -277,7 +289,7 @@ export default function LeaderDashboardScreen() {
           <Text style={s.teamUnitName} numberOfLines={1}>{stats.data?.unitName ?? user?.orgUnitName}</Text>
 
           {stats.loading && !stats.data ? (
-            <ActivityIndicator color={colors.primary} style={{ marginTop: 12 }} />
+            <ActivityIndicator color="#fff" style={{ marginTop: 12 }} />
           ) : (
             <>
               <View style={s.teamStats}>
@@ -302,6 +314,18 @@ export default function LeaderDashboardScreen() {
                   <Text style={s.teamStatLabel}>{ll("shares")}</Text>
                 </View>
               </View>
+              {rankLine(stats.data?.rank ?? null, lang) ? (
+                <View style={s.rankBox}>
+                  <Text style={s.teamRankText}>🏁 {rankLine(stats.data?.rank ?? null, lang)}</Text>
+                  {stats.data?.rank?.next ? (
+                    <Text style={s.rankNext}>
+                      {lang === "te"
+                        ? `${stats.data.rank.next.unitName} కంటే ${stats.data.rank.next.pointsBehind} పాయింట్లు వెనుక`
+                        : `${stats.data.rank.next.pointsBehind} points behind ${stats.data.rank.next.unitName}`}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
             </>
           )}
         </LinearGradient>
@@ -455,36 +479,16 @@ export default function LeaderDashboardScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 // ─── styles ──────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.primaryDark },
-  fill: { flex: 1, backgroundColor: colors.cardMuted },
+  fill: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 40 },
 
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: colors.primaryDark,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.gold,
-  },
-  backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  headerTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#fff",
-    letterSpacing: 0.3,
-    fontFamily,
-    lineHeight: lh(16),
-  },
 
   teamCard: {
     borderRadius: radius.lg,
@@ -507,6 +511,9 @@ const s = StyleSheet.create({
   teamCardHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
   teamCardTitle: { fontSize: 16, fontWeight: "700", color: colors.gold, letterSpacing: 0.3, fontFamily, lineHeight: lh(16) },
   teamUnitName: { fontSize: 13, color: colors.textMutedOnDark, fontWeight: "600", marginBottom: 14, fontFamily, lineHeight: lh(13) },
+  rankBox: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.15)" },
+  teamRankText: { color: colors.gold, fontSize: 15, fontWeight: "700", fontFamily, lineHeight: 23 },
+  rankNext: { color: "rgba(255,255,255,0.8)", fontSize: 13, fontFamily, lineHeight: 20 },
   teamStats: { flexDirection: "row", alignItems: "center" },
   teamStat: { flex: 1, alignItems: "center" },
   teamStatValue: { fontSize: 26, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(26) },
@@ -514,7 +521,7 @@ const s = StyleSheet.create({
   teamStatDivider: { width: 1, height: 40, backgroundColor: "rgba(255,255,255,0.2)" },
 
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 8 },
-  sectionTitle: { fontSize: 14, fontWeight: "700", color: colors.text, textTransform: "uppercase", letterSpacing: 0.5, fontFamily, lineHeight: lh(14) },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(14) },
 
   card: {
     backgroundColor: "#fff",
@@ -538,7 +545,7 @@ const s = StyleSheet.create({
   },
   unitRank: { width: 22, fontWeight: "700", color: colors.textMuted, fontSize: 13, fontFamily, lineHeight: lh(13) },
   unitName: { fontWeight: "700", color: colors.text, fontSize: 14, fontFamily, lineHeight: lh(14) },
-  unitMeta: { fontSize: 11, color: colors.textMuted, fontWeight: "600", marginTop: 1, fontFamily, lineHeight: lh(11) },
+  unitMeta: { fontSize: 12, color: colors.textMuted, fontWeight: "600", marginTop: 1, fontFamily, lineHeight: lh(12) },
   unitPts: { fontWeight: "700", color: colors.primaryDark, fontSize: 15, fontFamily, lineHeight: lh(15) },
   deadText: { color: "#DC2626" },
 
@@ -564,7 +571,7 @@ const s = StyleSheet.create({
   performerName: { fontWeight: "700", color: colors.text, fontSize: 14, fontFamily, lineHeight: lh(14) },
   pointsWrap: { alignItems: "flex-end" },
   pointsVal: { fontWeight: "700", color: colors.primaryDark, fontSize: 16, fontFamily, lineHeight: lh(16) },
-  pointsLabel: { fontSize: 10, color: colors.textMuted, fontWeight: "600", fontFamily, lineHeight: lh(10) },
+  pointsLabel: { fontSize: 12, color: colors.textMuted, fontWeight: "600", fontFamily, lineHeight: lh(12) },
 
   activityRow: {
     flexDirection: "row",
@@ -583,7 +590,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   activityLabel: { flex: 1, fontSize: 13, color: colors.text, fontWeight: "600", fontFamily, lineHeight: lh(13) },
-  activityMeta: { fontSize: 11, color: colors.textMuted, fontWeight: "600", fontFamily, lineHeight: lh(11) },
+  activityMeta: { fontSize: 12, color: colors.textMuted, fontWeight: "600", fontFamily, lineHeight: lh(12) },
   activityPts: { fontSize: 13, fontWeight: "700", color: colors.success, minWidth: 30, textAlign: "right", fontFamily, lineHeight: lh(13) },
 
   boothRow: { flexDirection: "row", alignItems: "center", marginBottom: 10 },

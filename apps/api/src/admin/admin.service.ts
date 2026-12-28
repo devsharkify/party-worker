@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import type {
   AdminGrievanceRow,
   AdminStats,
@@ -16,7 +16,14 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
 import { PushService } from "../push/push.service";
 import { OrgService } from "../org/org.service";
-import { LEADER_ROLES } from "@pw/shared";
+import {
+  adminAssignableRoles,
+  LEADER_ROLES,
+  ORG_TYPE_LABEL,
+  Role as RoleEnum,
+  roleFitsUnit,
+} from "@pw/shared";
+import type { AuthUser } from "../auth/auth.types";
 
 /** Human-readable labels for push notification bodies (mirrors admin UI). */
 const ROLE_LABELS: Record<string, string> = {
@@ -37,6 +44,36 @@ export class AdminService {
     private readonly push: PushService,
     private readonly org: OrgService,
   ) {}
+
+  /** Door-to-door totals, latest contacts and per-booth counts. */
+  async canvassingStats() {
+    const [bySentiment, byBooth, recent] = await Promise.all([
+      this.prisma.voterContact.groupBy({ by: ["sentiment"], _count: { _all: true } }),
+      this.prisma.voterContact.groupBy({ by: ["boothId"], _count: { _all: true } }),
+      this.prisma.voterContact.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        include: { booth: { select: { name: true } } },
+      }),
+    ]);
+    const units = await this.prisma.orgUnit.findMany({
+      where: { id: { in: byBooth.map((b) => b.boothId) } },
+      select: { id: true, name: true },
+    });
+    const nameOf = new Map(units.map((u) => [u.id, u.name]));
+    const count = (s: string) => bySentiment.find((g) => g.sentiment === s)?._count._all ?? 0;
+    return {
+      total: bySentiment.reduce((sum, g) => sum + g._count._all, 0),
+      positive: count("positive"),
+      neutral: count("neutral"),
+      negative: count("negative"),
+      undecided: count("undecided"),
+      recentContacts: recent.map(({ booth, ...c }) => ({ ...c, boothName: booth.name })),
+      boothCoverage: byBooth
+        .map((b) => ({ boothId: b.boothId, boothName: nameOf.get(b.boothId) ?? null, count: b._count._all }))
+        .sort((a, b) => b.count - a.count),
+    };
+  }
 
   /** Aggregate dashboard numbers for HQ/state admins. */
   async getStats(): Promise<AdminStats> {
@@ -207,7 +244,11 @@ export class AdminService {
         { phone: { contains: s } },
       ];
     }
-    if (opts.role) where.role = opts.role as Role;
+    if (opts.role) {
+      const role = RoleEnum.safeParse(opts.role);
+      if (!role.success) throw new BadRequestException("Invalid role filter");
+      where.role = role.data;
+    }
     if (opts.orgUnitId) {
       // Include subtree
       const ids = await this.getSubtreeIds(opts.orgUnitId);
@@ -244,9 +285,10 @@ export class AdminService {
   }
 
   /** Admin update: role, orgUnit, name, designation */
-  async updateUser(id: string, dto: AdminUpdateUserDto): Promise<AdminUserRow> {
+  async updateUser(actor: AuthUser, id: string, dto: AdminUpdateUserDto): Promise<AdminUserRow> {
     const existing = await this.prisma.user.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("User not found");
+    await this.assertCanUpdateUser(actor, existing, dto);
 
     const updated = await this.prisma.user.update({
       where: { id },
@@ -259,8 +301,8 @@ export class AdminService {
       include: { orgUnit: { select: { name: true, type: true } } },
     });
 
-    // Send a push notification when a user is appointed to a leader role.
-    if (dto.role !== undefined && LEADER_ROLES.includes(dto.role as Role)) {
+    // Send a push notification when a user is newly appointed to a leader role.
+    if (dto.role !== undefined && dto.role !== existing.role && LEADER_ROLES.includes(dto.role as Role)) {
       const roleName = ROLE_LABELS[dto.role] ?? dto.role;
       try {
         await this.push.pushToUser(
@@ -275,6 +317,42 @@ export class AdminService {
     }
 
     return this.toUserRow(updated);
+  }
+
+  /** Role hierarchy: nobody may grant, or edit someone holding, a role above their reach. */
+  private async assertCanUpdateUser(
+    actor: AuthUser,
+    existing: { id: string; role: string; orgUnitId: string },
+    dto: AdminUpdateUserDto,
+  ): Promise<void> {
+    const allowed = adminAssignableRoles(actor.role);
+    const isSelf = existing.id === actor.id;
+    const roleChanged = dto.role !== undefined && dto.role !== existing.role;
+    const unitChanged = dto.orgUnitId !== undefined && dto.orgUnitId !== existing.orgUnitId;
+
+    if (!isSelf && !allowed.includes(existing.role as Role)) {
+      throw new ForbiddenException("You cannot edit someone with the same or a higher role.");
+    }
+    if (roleChanged) {
+      // Also guarantees there is always at least one HQ admin left.
+      if (isSelf) throw new ForbiddenException("You cannot change your own role.");
+      if (!allowed.includes(dto.role!)) {
+        throw new ForbiddenException(`You are not allowed to assign the ${dto.role} role.`);
+      }
+    }
+    if (!roleChanged && !unitChanged) return;
+
+    const role = (dto.role ?? existing.role) as Role;
+    const unit = await this.prisma.orgUnit.findUnique({
+      where: { id: dto.orgUnitId ?? existing.orgUnitId },
+    });
+    if (!unit) throw new BadRequestException("Org unit not found");
+    // hq_admin sits outside the unit hierarchy, so it may live in any unit.
+    if (role !== "hq_admin" && !roleFitsUnit(role, unit.type as OrgUnitType)) {
+      throw new BadRequestException(
+        `A ${ROLE_LABELS[role] ?? role} cannot be placed in a ${ORG_TYPE_LABEL[unit.type as OrgUnitType]}. Change the unit and the role together.`,
+      );
+    }
   }
 
   /** Create a news item */

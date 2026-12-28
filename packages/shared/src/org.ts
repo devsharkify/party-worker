@@ -49,6 +49,15 @@ export function assignableRoles(actorRole: Role): Role[] {
   );
 }
 
+/**
+ * Roles an HQ/state admin may set on an existing user. Same as assignableRoles,
+ * except that an hq_admin can also appoint another hq_admin.
+ */
+export function adminAssignableRoles(actorRole: Role): Role[] {
+  const roles = assignableRoles(actorRole);
+  return actorRole === "hq_admin" ? [...roles, "hq_admin"] : roles;
+}
+
 /** Is a leader role appropriate for an org unit of this type? (workers fit anywhere) */
 export function roleFitsUnit(role: Role, unitType: OrgUnitType): boolean {
   if (role === "worker") return true;

@@ -7,7 +7,9 @@ import {
 import { LEADER_ROLES, type Role } from "@pw/shared";
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { OrgService } from "../org/org.service";
+import { createOnce } from "../common/create-once";
+import { OrgService, rollUpCounts } from "../org/org.service";
+import { surveySchema } from "./survey.schema";
 import { ScoringService } from "../scoring/scoring.service";
 import type { AuthUser } from "../auth/auth.types";
 import { parseVoterCsv, type ParsedVoterRow } from "./voter-csv.util";
@@ -15,6 +17,7 @@ import { parseVoterCsv, type ParsedVoterRow } from "./voter-csv.util";
 const SURVEY_POINTS = 10;
 const MAX_PAGE_SIZE = 200;
 const MAX_IMPORT_ROWS = 20_000;
+const MAX_PACK_VOTERS = 5_000;
 const VOTING_STATUSES = ["unmarked", "green", "yellow", "red"] as const;
 type VotingStatus = (typeof VOTING_STATUSES)[number];
 
@@ -23,6 +26,12 @@ export interface VoterScope {
   unitIds: Set<string> | null;
   canGrant: boolean;
   canImport: boolean;
+}
+
+interface LogExtra {
+  orgUnitId?: string;
+  voterId?: string;
+  detail?: string;
 }
 
 interface ListQuery {
@@ -96,7 +105,7 @@ export class VotersService {
   }
 
   /** All unit ids the query may touch: a subtree of `orgUnitId` clipped to scope. */
-  private async queryUnitIds(actor: AuthUser, orgUnitId?: string): Promise<string[] | null> {
+  async queryUnitIds(actor: AuthUser, orgUnitId?: string): Promise<string[] | null> {
     const scope = await this.resolveScope(actor);
     if (!orgUnitId) {
       return scope.unitIds ? [...scope.unitIds] : null;
@@ -107,23 +116,22 @@ export class VotersService {
     return this.org.getDescendantIds(orgUnitId);
   }
 
-  private log(
-    userId: string,
-    action: string,
-    extra: { orgUnitId?: string; voterId?: string; detail?: string } = {},
-  ): void {
+  log(userId: string, action: string, extra: LogExtra = {}): void {
     // Fire-and-forget: an audit-write hiccup must never fail the user action.
-    void this.prisma.voterAccessLog
-      .create({
-        data: {
-          userId,
-          action,
-          orgUnitId: extra.orgUnitId ?? null,
-          voterId: extra.voterId ?? null,
-          detail: extra.detail ?? null,
-        },
-      })
-      .catch(() => undefined);
+    void this.logNow(userId, action, extra).catch(() => undefined);
+  }
+
+  /** Wait for the record: for downloads, no record means no file. */
+  async logNow(userId: string, action: string, extra: LogExtra = {}): Promise<void> {
+    await this.prisma.voterAccessLog.create({
+      data: {
+        userId,
+        action,
+        orgUnitId: extra.orgUnitId ?? null,
+        voterId: extra.voterId ?? null,
+        detail: extra.detail ?? null,
+      },
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -140,14 +148,15 @@ export class VotersService {
       _count: { _all: true },
       ...(scope.unitIds ? { where: { boothId: { in: [...scope.unitIds] } } } : {}),
     });
-    const countByBooth = new Map(counts.map((c) => [c.boothId, c._count._all]));
+    // Voters hang off booths; higher units show the sum of everything below them.
+    const totals = rollUpCounts(nodes, new Map(counts.map((c) => [c.boothId, c._count._all])));
 
     return nodes.map((n) => ({
       id: n.id,
       name: n.name,
       type: n.type,
       parentId: n.parentId,
-      voterCount: countByBooth.get(n.id) ?? 0,
+      voterCount: totals.get(n.id) ?? 0,
     }));
   }
 
@@ -199,6 +208,23 @@ export class VotersService {
     return { items, total, page, pageSize };
   }
 
+  /** One booth's list in a small form, kept on the phone to answer questions without signal. */
+  async boothPack(actor: AuthUser, boothId: string) {
+    await this.assertUnitInScope(actor, boothId);
+    const booth = await this.prisma.orgUnit.findUnique({ where: { id: boothId }, select: { name: true, type: true } });
+    if (!booth) throw new NotFoundException("Booth not found.");
+    if (booth.type !== "booth") throw new BadRequestException("Choose one booth.");
+    const voters = await this.prisma.voter.findMany({
+      where: { boothId },
+      orderBy: [{ partNo: "asc" }, { serialNo: "asc" }],
+      take: MAX_PACK_VOTERS + 1,
+      select: { id: true, nameEn: true, nameTe: true, age: true, gender: true, houseNo: true, partNo: true },
+    });
+    if (voters.length > MAX_PACK_VOTERS) throw new BadRequestException(`This booth has more than ${MAX_PACK_VOTERS} voters.`);
+    this.log(actor.id, "phone_copy", { orgUnitId: boothId, detail: `${voters.length} voters` });
+    return { boothName: booth.name, voters };
+  }
+
   async search(actor: AuthUser, q: ListQuery) {
     if (!q.q?.trim()) return { items: [], total: 0, page: 1, pageSize: 50 };
     const result = await this.list(actor, q);
@@ -210,6 +236,7 @@ export class VotersService {
     const voter = await this.prisma.voter.findUnique({ where: { id } });
     if (!voter) throw new NotFoundException("Voter not found.");
     await this.assertUnitInScope(actor, voter.boothId);
+    const booth = await this.prisma.orgUnit.findUnique({ where: { id: voter.boothId }, select: { name: true } });
     const family = voter.houseNo
       ? await this.prisma.voter.findMany({
           where: { boothId: voter.boothId, houseNo: voter.houseNo, id: { not: voter.id } },
@@ -218,7 +245,7 @@ export class VotersService {
         })
       : [];
     this.log(actor.id, "view", { voterId: id, orgUnitId: voter.boothId });
-    return { voter, family };
+    return { voter, family, boothName: booth?.name ?? null };
   }
 
   // -------------------------------------------------------------------------
@@ -510,10 +537,13 @@ export class VotersService {
   // Household surveys
   // -------------------------------------------------------------------------
 
-  async createSurvey(actor: AuthUser, dto: Record<string, unknown>) {
-    if (!dto.householdName || typeof dto.householdName !== "string") {
-      throw new BadRequestException("householdName is required.");
+  async createSurvey(actor: AuthUser, input: Record<string, unknown>) {
+    const parsed = surveySchema.safeParse(input);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new BadRequestException(`${issue?.path.join(".") || "survey"}: ${issue?.message}`);
     }
+    const dto = parsed.data;
     // Workers survey without needing roll read access; scope check only if a
     // boothId outside their subtree is claimed.
     const me = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.id } });
@@ -525,15 +555,23 @@ export class VotersService {
     let voterId: string | null = null;
     if (typeof dto.voterId === "string" && dto.voterId) {
       const voter = await this.prisma.voter.findUnique({ where: { id: dto.voterId } });
-      if (voter) {
-        voterId = voter.id;
-        boothId = voter.boothId;
+      if (!voter) throw new BadRequestException("That voter was not found.");
+      if (!this.isGlobal(actor.role)) {
+        const subtree = await this.org.getDescendantIds(me.orgUnitId);
+        if (!subtree.includes(voter.boothId)) {
+          throw new ForbiddenException("That voter is outside your area.");
+        }
       }
+      voterId = voter.id;
+      boothId = voter.boothId;
     }
 
     const count = Number(dto.familyMembersCount);
-    const survey = await this.prisma.voterSurvey.create({
+    const survey = await createOnce(
+      () => this.prisma.voterSurvey.create({
       data: {
+        ...(dto.clientId ? { id: dto.clientId } : {}),
+        visitDate: this.visitDate(dto.visitedAt),
         workerId: actor.id,
         boothId,
         voterId,
@@ -556,11 +594,23 @@ export class VotersService {
         latitude: typeof dto.latitude === "number" ? dto.latitude : null,
         longitude: typeof dto.longitude === "number" ? dto.longitude : null,
       },
-    });
+      }),
+      async () =>
+        dto.clientId
+          ? this.prisma.voterSurvey.findFirst({ where: { id: dto.clientId, workerId: actor.id } })
+          : null,
+    );
     void this.scoring
-      .award(actor.id, "voter_survey" as never, SURVEY_POINTS, { surveyId: survey.id })
+      .awardOnce(actor.id, "voter_survey" as never, SURVEY_POINTS, { field: "surveyId", value: survey.id })
       .catch(() => undefined);
     return survey;
+  }
+
+  /** Trust the phone's visit time only within the last 30 days; clocks can be wrong. */
+  private visitDate(at?: Date): Date {
+    const now = Date.now();
+    const MAX_AGE_MS = 30 * 24 * 3600_000;
+    return at && at.getTime() <= now && at.getTime() > now - MAX_AGE_MS ? at : new Date(now);
   }
 
   mySurveys(actor: AuthUser) {

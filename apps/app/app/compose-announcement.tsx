@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -9,10 +8,12 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { toast } from "sonner-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../src/auth/auth-context";
 import { PrimaryButton, Screen } from "../src/components/ui";
+import { ScreenHeader } from "../src/components/ScreenHeader";
 import { colors, fontFamily, lh, radius } from "../src/theme";
 
 export default function ComposeAnnouncement() {
@@ -29,11 +30,11 @@ export default function ComposeAnnouncement() {
     const trimTitle = title.trim();
     const trimBody = body.trim();
     if (!trimTitle) {
-      Alert.alert(t("announce.titleRequired"));
+      toast.error(t("announce.titleRequired"));
       return;
     }
     if (!trimBody) {
-      Alert.alert(t("announce.bodyRequired"));
+      toast.error(t("announce.bodyRequired"));
       return;
     }
 
@@ -50,7 +51,7 @@ export default function ComposeAnnouncement() {
       });
       router.back();
     } catch (err: any) {
-      Alert.alert(t("announce.sendFailed"), err?.message ?? String(err));
+      toast.error(t("announce.sendFailed"), { description: err?.message ?? String(err) });
     } finally {
       setSending(false);
     }
@@ -63,12 +64,8 @@ export default function ComposeAnnouncement() {
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <ScreenHeader title={isTeluguFirst ? "ప్రకటన రాయండి" : "Write announcement"} />
       <Screen>
-        <Text style={st.heading}>
-          {isTeluguFirst
-            ? "ప్రకటన రాయండి / Compose Announcement"
-            : "Compose Announcement / ప్రకటన రాయండి"}
-        </Text>
 
         <Text style={st.label}>{t("announce.titleLabel")}</Text>
         <TextInput
@@ -111,14 +108,6 @@ export default function ComposeAnnouncement() {
 }
 
 const st = StyleSheet.create({
-  heading: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: colors.text,
-    fontFamily: fontFamily,
-    lineHeight: lh(18),
-    marginBottom: 20,
-  },
   label: {
     fontSize: 13,
     fontWeight: "700",

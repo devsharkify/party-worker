@@ -1,5 +1,7 @@
 import { Injectable } from "@nestjs/common";
+import type { OrgUnitType } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
+import { rollUpCounts } from "../org/org.service";
 
 export interface HeatmapRow {
   orgUnitId: string;
@@ -36,80 +38,35 @@ export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Aggregate total ReachEvent.uniqueCount per OrgUnit at the given level.
-   * Each OrgUnit's reach is the sum of uniqueCount across all ReachEvents
-   * whose parent ShareEvent.user lives in that unit.
+   * Reach and shares per OrgUnit at the given level. Workers sit in booths, so
+   * each unit's figure is its whole subtree, not just people attached to it.
    */
-  async getHeatmap(orgUnitType = "constituency"): Promise<HeatmapRow[]> {
-    // Fetch all units of the requested type
-    const units = await this.prisma.orgUnit.findMany({
-      where: { type: orgUnitType as never },
-      select: { id: true, name: true, type: true, parentId: true },
-    });
+  async getHeatmap(orgUnitType: OrgUnitType = "constituency"): Promise<HeatmapRow[]> {
+    const [units, direct] = await Promise.all([
+      this.prisma.orgUnit.findMany({ select: { id: true, name: true, type: true, parentId: true } }),
+      this.prisma.$queryRaw<{ orgUnitId: string; shares: number; reach: number }[]>`
+        SELECT u."orgUnitId" AS "orgUnitId",
+               COUNT(DISTINCT s."id")::int AS "shares",
+               COALESCE(SUM(r."uniqueCount"), 0)::int AS "reach"
+        FROM "ShareEvent" s
+        JOIN "User" u ON u."id" = s."userId"
+        LEFT JOIN "ReachEvent" r ON r."shareEventId" = s."id"
+        GROUP BY u."orgUnitId"`,
+    ]);
+    const reach = rollUpCounts(units, new Map(direct.map((d) => [d.orgUnitId, d.reach])));
+    const shares = rollUpCounts(units, new Map(direct.map((d) => [d.orgUnitId, d.shares])));
 
-    if (units.length === 0) return [];
-
-    // Get user ids grouped by orgUnitId for those units
-    const unitIds = units.map((u) => u.id);
-
-    // Group users by orgUnitId
-    const usersByUnit = await this.prisma.user.groupBy({
-      by: ["orgUnitId"],
-      where: { orgUnitId: { in: unitIds } },
-      _count: { _all: true },
-    });
-
-    // Collect all user ids per unit (we need user ids to look up share events)
-    const usersByUnitMap = new Map<string, string[]>();
-    for (const unitId of unitIds) {
-      usersByUnitMap.set(unitId, []);
-    }
-
-    const usersInUnits = await this.prisma.user.findMany({
-      where: { orgUnitId: { in: unitIds } },
-      select: { id: true, orgUnitId: true },
-    });
-    for (const u of usersInUnits) {
-      const arr = usersByUnitMap.get(u.orgUnitId);
-      if (arr) arr.push(u.id);
-    }
-
-    // For each unit, aggregate reach and shares
-    const results: HeatmapRow[] = await Promise.all(
-      units.map(async (unit) => {
-        const memberIds = usersByUnitMap.get(unit.id) ?? [];
-
-        if (memberIds.length === 0) {
-          return {
-            orgUnitId: unit.id,
-            orgUnitName: unit.name,
-            orgUnitType: unit.type,
-            parentId: unit.parentId,
-            totalReach: 0,
-            totalShares: 0,
-          };
-        }
-
-        const [reachAgg, shareCount] = await Promise.all([
-          this.prisma.reachEvent.aggregate({
-            where: { shareEvent: { userId: { in: memberIds } } },
-            _sum: { uniqueCount: true },
-          }),
-          this.prisma.shareEvent.count({ where: { userId: { in: memberIds } } }),
-        ]);
-
-        return {
-          orgUnitId: unit.id,
-          orgUnitName: unit.name,
-          orgUnitType: unit.type,
-          parentId: unit.parentId,
-          totalReach: reachAgg._sum.uniqueCount ?? 0,
-          totalShares: shareCount,
-        };
-      }),
-    );
-
-    return results.sort((a, b) => b.totalReach - a.totalReach);
+    return units
+      .filter((u) => u.type === orgUnitType)
+      .map((u) => ({
+        orgUnitId: u.id,
+        orgUnitName: u.name,
+        orgUnitType: u.type,
+        parentId: u.parentId,
+        totalReach: reach.get(u.id) ?? 0,
+        totalShares: shares.get(u.id) ?? 0,
+      }))
+      .sort((a, b) => b.totalReach - a.totalReach);
   }
 
   /**

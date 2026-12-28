@@ -13,7 +13,10 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../../src/auth/auth-context";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
+import { HomeLocation } from "../../src/components/HomeLocation";
+import type { Position } from "../../src/lib/location";
+import { saveOrQueue } from "../../src/lib/outbox";
 import { colors, fontFamily, lh, radius, shadow } from "../../src/theme";
 import type { FamilyMemberInput } from "../../src/lib/voters";
 
@@ -54,9 +57,8 @@ const HOUSING_OPTIONS = [
 /** Household survey form — +10 pts awarded server-side on submit. */
 export default function VoterSurvey() {
   const router = useRouter();
-  const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const params = useLocalSearchParams<{
     voterId?: string;
     boothId?: string;
@@ -78,8 +80,10 @@ export default function VoterSurvey() {
   const [mainOccupation, setMainOccupation] = useState("");
   const [housingType, setHousingType] = useState<string | null>(null);
   const [issues, setIssues] = useState("");
+  const [place, setPlace] = useState<Position | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [onPhone, setOnPhone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function addMember() {
@@ -108,6 +112,7 @@ export default function VoterSurvey() {
     setMainOccupation("");
     setHousingType(null);
     setIssues("");
+    setPlace(null);
   }
 
   async function submit() {
@@ -124,28 +129,29 @@ export default function VoterSurvey() {
           relation: m.relation.trim() || undefined,
           isVoter: m.isVoter,
         }));
-      await api("/voters/surveys", {
-        method: "POST",
-        body: JSON.stringify({
-          ...(params.boothId ? { boothId: params.boothId } : {}),
-          ...(params.voterId ? { voterId: params.voterId } : {}),
-          householdName: householdName.trim(),
-          mobile: mobile.trim() || undefined,
-          address: address.trim() || undefined,
-          religion: religion ?? undefined,
-          caste: caste.trim() || undefined,
-          familyMembersCount: familyCount,
-          familyDetails: familyDetails.length > 0 ? familyDetails : undefined,
-          knowsLocalLeader,
-          currentPartySupport: currentPartySupport.trim() || undefined,
-          supportLevel: supportLevel ?? undefined,
-          servicesReceived: servicesReceived.trim() || undefined,
-          incomeRange: incomeRange ?? undefined,
-          mainOccupation: mainOccupation.trim() || undefined,
-          housingType: housingType ?? undefined,
-          issues: issues.trim() || undefined,
-        }),
+      const res = await saveOrQueue("POST", "/voters/surveys", {
+        visitedAt: new Date().toISOString(),
+        ...(params.boothId ? { boothId: params.boothId } : {}),
+        ...(params.voterId ? { voterId: params.voterId } : {}),
+        householdName: householdName.trim(),
+        mobile: mobile.trim() || undefined,
+        address: address.trim() || undefined,
+        religion: religion ?? undefined,
+        caste: caste.trim() || undefined,
+        familyMembersCount: familyCount,
+        familyDetails: familyDetails.length > 0 ? familyDetails : undefined,
+        knowsLocalLeader,
+        currentPartySupport: currentPartySupport.trim() || undefined,
+        supportLevel: supportLevel ?? undefined,
+        servicesReceived: servicesReceived.trim() || undefined,
+        incomeRange: incomeRange ?? undefined,
+        mainOccupation: mainOccupation.trim() || undefined,
+        housingType: housingType ?? undefined,
+        issues: issues.trim() || undefined,
+        latitude: place?.latitude,
+        longitude: place?.longitude,
       });
+      setOnPhone(res.queued);
       setDone(true);
       resetForm();
     } catch (e) {
@@ -159,19 +165,15 @@ export default function VoterSurvey() {
 
   return (
     <KeyboardAvoidingView style={st.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       <ScrollView contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
         {done ? (
           <View style={st.successBanner}>
             <Text style={st.successText}>
-              {lang === "te" ? "✓ సర్వే నమోదైంది! +10 పాయింట్లు" : "✓ Survey saved! +10 pts"}
+              {onPhone
+                ? lang === "te" ? "✓ ఫోన్‌లో భద్రపరిచాం. సిగ్నల్ రాగానే పంపిస్తాం." : "✓ Saved on this phone. It will be sent when the signal returns."
+                : lang === "te" ? "✓ సర్వే నమోదైంది! +10 పాయింట్లు" : "✓ Survey saved! +10 pts"}
             </Text>
           </View>
         ) : null}
@@ -204,6 +206,8 @@ export default function VoterSurvey() {
           placeholder={lang === "te" ? "ఇల్లు నంబర్, వీధి" : "House no, street"}
           placeholderTextColor={colors.textMuted}
         />
+
+        <HomeLocation place={place} onChange={setPlace} lang={lang} />
 
         <Label text={lang === "te" ? "మతం" : "Religion"} />
         <ChipGroup options={RELIGION_OPTIONS} value={religion} onChange={setReligion} lang={lang} />
@@ -394,12 +398,6 @@ function ChipGroup({
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
   content: { padding: 20, paddingBottom: 60 },
 
   successBanner: { backgroundColor: "#166534", borderRadius: radius.lg, padding: 14, marginBottom: 16 },
@@ -447,7 +445,7 @@ const st = StyleSheet.create({
   memberRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   removeBtn: { padding: 8 },
   voterSwitch: { alignItems: "center" },
-  voterSwitchLabel: { fontSize: 10, color: colors.textMuted, fontFamily, lineHeight: lh(10), marginBottom: 2 },
+  voterSwitchLabel: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginBottom: 2 },
   addMemberBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
     borderWidth: 1, borderColor: colors.primary, borderStyle: "dashed",

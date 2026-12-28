@@ -47,29 +47,72 @@ export const captionVariantsSchema = z.record(Language, z.string().max(2200));
 export type CaptionVariants = z.infer<typeof captionVariantsSchema>;
 
 // --- Template designer zones ---
+const hexColor = z.string().regex(/^#([0-9a-f]{6}|[0-9a-f]{8})$/i, "Use a colour like #0B1F3A");
+
 export const templateZoneSchema = z.object({
-  id: z.string(),
-  kind: z.enum(["photo", "name", "booth", "designation", "logo", "subtitle", "ai_label"]),
+  id: z.string().min(1).max(40),
+  /**
+   * photo/name/designation/booth are filled with the worker's own details;
+   * leader is the party leader's photo, set once by HQ for every design;
+   * media is a window for HQ's own video or picture (without one, it fills the whole design);
+   * title is the headline of the post;
+   * text/image/box/logo are the same for everyone; ai_label is required by law.
+   */
+  kind: z.enum(["photo", "name", "booth", "designation", "logo", "subtitle", "ai_label", "text", "image", "box", "leader", "media", "title"]),
   /** normalized 0..1 coordinates relative to the canvas */
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),
   w: z.number().min(0).max(1),
   h: z.number().min(0).max(1),
-  rotation: z.number().default(0),
-  fontSize: z.number().optional(),
-  color: z.string().optional(),
+  rotation: z.number().min(-180).max(180).default(0),
+  /** largest text size in canvas pixels; long text shrinks to fit its box */
+  fontSize: z.number().min(8).max(400).optional(),
+  color: hexColor.optional(),
+  /** another colour for the first line only, as on news cards */
+  firstLineColor: hexColor.optional(),
   align: z.enum(["left", "center", "right"]).optional(),
   shape: z.enum(["rect", "circle"]).optional(),
+  /** fixed words for "text" and "subtitle" */
+  text: z.string().max(200).optional(),
+  bold: z.boolean().optional(),
+  shadow: z.boolean().optional(),
+  background: hexColor.optional(),
+  /** fade the background from see-through (top) to full colour (bottom) */
+  fade: z.boolean().optional(),
+  /** second colour: the background runs from `background` (left) to this (right) */
+  backgroundTo: hexColor.optional(),
+  /** sun rays over the background, as on printed flex banners */
+  rays: hexColor.optional(),
+  /** outline around the letters */
+  strokeColor: hexColor.optional(),
+  strokeWidth: z.number().min(0).max(40).optional(),
+  /** slanted top and bottom: the share of the height by which the right side sits higher */
+  slant: z.number().min(0).max(0.5).optional(),
+  /** corner rounding, 0 = square, 1 = fully round */
+  radius: z.number().min(0).max(1).optional(),
+  borderColor: hexColor.optional(),
+  borderWidth: z.number().min(0).max(60).optional(),
+  opacity: z.number().min(0.05).max(1).optional(),
+  /** storage key of an uploaded picture, for "image" */
+  imageKey: z.string().max(300).optional(),
+  /** show the whole picture instead of filling the box */
+  contain: z.boolean().optional(),
 });
-export type TemplateZone = z.infer<typeof templateZoneSchema>;
+/** `imageUrl` is added by the server when reading; it is never stored. */
+export type TemplateZone = z.infer<typeof templateZoneSchema> & { imageUrl?: string };
+
+const CANVAS_SIDE = z.number().int().min(320).max(2160);
 
 export const createTemplateSchema = z.object({
-  name: z.string().min(1),
-  canvasWidth: z.number().int().positive().default(1080),
-  canvasHeight: z.number().int().positive().default(1920),
-  zones: z.array(templateZoneSchema).min(1),
+  name: z.string().trim().min(1).max(80),
+  canvasWidth: CANVAS_SIDE.default(1080),
+  canvasHeight: CANVAS_SIDE.default(1920),
+  zones: z.array(templateZoneSchema).min(1).max(40),
 });
 export type CreateTemplateDto = z.infer<typeof createTemplateSchema>;
+
+export const setLeaderPhotoSchema = z.object({ imageKey: z.string().min(1).max(300).nullable() });
+export type SetLeaderPhotoDto = z.infer<typeof setLeaderPhotoSchema>;
 
 // --- Creatives ---
 export const createCreativeSchema = z.object({
@@ -211,7 +254,14 @@ export const createEventSchema = z.object({
 export type CreateEventDto = z.infer<typeof createEventSchema>;
 
 /** Partial update for an event (all fields optional). */
-export const updateEventSchema = createEventSchema.partial();
+export const updateEventSchema = createEventSchema.partial().extend({
+  // null clears the field
+  description: z.string().max(2000).nullable().optional(),
+  location: z.string().max(200).nullable().optional(),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  orgUnitId: z.string().min(1).nullable().optional(),
+});
 export type UpdateEventDto = z.infer<typeof updateEventSchema>;
 
 // --- Org hierarchy management (leaders build their own subtree) ---
@@ -308,11 +358,18 @@ export const upsertWorkerProfileSchema = z.object({
 export type UpsertWorkerProfileDto = z.infer<typeof upsertWorkerProfileSchema>;
 
 // --- Admin news management ---
+/** http(s) only: these links are opened by every worker and on a public page. */
+export const httpUrlSchema = z
+  .string()
+  .url()
+  .max(2000)
+  .refine((u) => /^https?:\/\//i.test(u), "Must be an http(s) link");
+
 export const adminCreateNewsSchema = z.object({
   title: z.string().min(1).max(200),
   body: z.string().min(1),
-  imageUrl: z.string().url().nullable().optional(),
-  sourceUrl: z.string().url().nullable().optional(),
+  imageUrl: httpUrlSchema.nullable().optional(),
+  sourceUrl: httpUrlSchema.nullable().optional(),
   orgUnitId: z.string().min(1).optional(),
 });
 export type AdminCreateNewsDto = z.infer<typeof adminCreateNewsSchema>;

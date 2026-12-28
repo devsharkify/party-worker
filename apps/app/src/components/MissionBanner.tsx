@@ -29,8 +29,8 @@ function useCountdown(endsAt: string): string {
   return label;
 }
 
-function MissionCard({ mission, onComplete }: { mission: MissionView; onComplete: () => void }) {
-  const { t } = useTranslation();
+function MissionCard({ mission }: { mission: MissionView }) {
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const countdown = useCountdown(mission.endsAt);
 
@@ -51,55 +51,49 @@ function MissionCard({ mission, onComplete }: { mission: MissionView; onComplete
         </View>
         {mission.completedByViewer ? (
           <Text style={st.done}>{t("missions.done")}</Text>
-        ) : countdown !== "Ended" ? (
+        ) : countdown === "Ended" ? null : mission.creativeId ? (
+          // The bonus is awarded by the API once a share is confirmed.
           <Pressable
             style={st.cta}
-            onPress={() => {
-              onComplete();
-              if (mission.creativeId) {
-                router.push(`/personalize/${mission.creativeId}` as any);
-              }
-            }}
+            onPress={() => router.push(`/personalize/${mission.creativeId}` as any)}
           >
             <Text style={st.ctaText}>{t("missions.shareNow")}</Text>
           </Pressable>
-        ) : null}
+        ) : (
+          <Text style={st.hashtag}>
+            {i18n.language === "en" ? "Share any post below" : "కింద ఏదైనా పోస్ట్ షేర్ చేయండి"}
+          </Text>
+        )}
       </View>
     </View>
   );
 }
 
-export function MissionBanner({
-  missions,
-  onComplete,
-}: {
-  missions: MissionView[];
-  onComplete: (missionId: string) => void;
-}) {
+export function MissionBanner({ missions }: { missions: MissionView[] }) {
   const active = missions.filter((m) => !m.completedByViewer && new Date(m.endsAt) > new Date());
   if (active.length === 0) return null;
   return (
     <View style={st.wrap}>
       {active.slice(0, 2).map((m) => (
-        <MissionCard key={m.id} mission={m} onComplete={() => onComplete(m.id)} />
+        <MissionCard key={m.id} mission={m} />
       ))}
     </View>
   );
 }
 
-const ORANGE = "#F97316";
+const ORANGE = "#B93A09";
 const st = StyleSheet.create({
-  wrap: { paddingHorizontal: 12, paddingTop: 12, gap: 10 },
+  wrap: { paddingHorizontal: 16, paddingTop: 20, gap: 10 },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
-    borderWidth: 2,
-    borderColor: ORANGE + "66",
-    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 18,
   },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
   badge: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "900",
     color: ORANGE,
     fontFamily: fontFamily,

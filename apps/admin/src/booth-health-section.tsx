@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useAdmin } from "./admin-auth";
+import { LoadError } from "./load-error";
 import { EmptyState, SkeletonRow, StatCard } from "./ui";
 import { buildQuery, type ApiFn } from "./voters-shared";
 
@@ -99,7 +100,7 @@ interface OrgUnitOption {
   type: string;
 }
 
-function useOrgUnitOptions(api: ApiFn): OrgUnitOption[] | null {
+function useOrgUnitOptions(api: ApiFn, onError: (m: string) => void): OrgUnitOption[] | null {
   const [units, setUnits] = useState<OrgUnitOption[] | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -107,20 +108,24 @@ function useOrgUnitOptions(api: ApiFn): OrgUnitOption[] | null {
       try {
         const res = await api<OrgUnitOption[]>("/org/tree");
         if (!cancelled) setUnits(res);
-      } catch {
-        if (!cancelled) setUnits([]);
+      } catch (e) {
+        if (!cancelled) {
+          setUnits([]);
+          onError((e as Error).message);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, onError]);
   return units;
 }
 
 export function BoothHealthSection() {
   const { api } = useAdmin();
-  const units = useOrgUnitOptions(api);
+  const [unitsError, setUnitsError] = useState<string>();
+  const units = useOrgUnitOptions(api, setUnitsError);
   const [orgUnitId, setOrgUnitId] = useState("");
   const [data, setData] = useState<BoothHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -177,6 +182,8 @@ export function BoothHealthSection() {
 
   return (
     <div className="space-y-6">
+      {unitsError ? <LoadError message={`Unit list: ${unitsError}`} /> : null}
+
       {/* Scope filter */}
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm">
@@ -208,10 +215,9 @@ export function BoothHealthSection() {
           value={data ? data.summary.weak : "…"}
           sub={data && data.summary.boothCount > 0 ? `${Math.round((data.summary.weak / data.summary.boothCount) * 100)}% of booths` : undefined}
           loading={loading}
-          accent={data && data.summary.weak > 0 ? "saffron" : "navy"}
         />
         <StatCard label="Marked coverage" value={data ? `${data.summary.markedPct}%` : "…"} loading={loading} />
-        <StatCard label="Panna coverage" value={data ? `${data.summary.pannaPct}%` : "…"} accent="green" loading={loading} />
+        <StatCard label="Panna coverage" value={data ? `${data.summary.pannaPct}%` : "…"} loading={loading} />
         <StatCard
           label="Active workers"
           value={data ? `${data.summary.activeWorkers}/${data.summary.workers}` : "…"}
@@ -236,13 +242,13 @@ export function BoothHealthSection() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                   <th className="px-4 py-3">Booth</th>
                   {SORTABLE_COLUMNS.map((col) => (
                     <th key={col.key} className="px-4 py-3 text-right">
                       <button
                         onClick={() => toggleSort(col.key)}
-                        className={`inline-flex items-center gap-1 font-bold uppercase tracking-wide transition ${
+                        className={`inline-flex items-center gap-1 font-bold transition ${
                           sortKey === col.key ? "text-navy" : "text-slate-400 hover:text-slate-600"
                         }`}
                       >
@@ -269,7 +275,7 @@ export function BoothHealthSection() {
                     >
                       <td className="px-4 py-3 font-bold text-navy">{b.name}</td>
                       <td className="px-4 py-3 text-right">
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${badge.cls}`}>
+                        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${badge.cls}`}>
                           {badge.label} · {b.weaknessScore}
                         </span>
                       </td>

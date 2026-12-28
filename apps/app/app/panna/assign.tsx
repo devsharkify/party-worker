@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -10,10 +10,12 @@ import {
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
 import type { OrgMemberRow, OrgUnitNode } from "@pw/shared";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { SkeletonBlock, RowSkeleton } from "../../src/components/Skeleton";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { colors, fontFamily, lh, radius, shadow } from "../../src/theme";
 import { STATUS_COLORS, voterName, type Voter, type VoterPage, type VoterUnit } from "../../src/lib/voters";
 
@@ -31,7 +33,7 @@ export default function PannaAssign() {
   const router = useRouter();
   const { api, user } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
 
   const [step, setStep] = useState<Step>(1);
 
@@ -114,23 +116,41 @@ export default function PannaAssign() {
   const [assignError, setAssignError] = useState<string | null>(null);
   const [assignedCount, setAssignedCount] = useState<number | null>(null);
 
+  const [votersPage, setVotersPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const votersRequest = useRef(0);
+
   const loadBoothVoters = useCallback(
-    async (booth: VoterUnit) => {
-      setVotersLoading(true);
+    async (booth: VoterUnit, pageNo = 1) => {
+      const seq = ++votersRequest.current;
+      if (pageNo === 1) {
+        setVoters([]);
+        setVotersLoading(true);
+      } else {
+        setLoadingMore(true);
+      }
       setVotersError(null);
       try {
         const qs = new URLSearchParams({
           orgUnitId: booth.id,
-          page: "1",
+          page: String(pageNo),
           pageSize: String(PAGE_SIZE),
         });
         const res = await api<VoterPage>(`/voters/list?${qs.toString()}`);
-        setVoters(res.items);
+        if (seq !== votersRequest.current) return; // another booth was picked
+        setVoters((prev) => (pageNo === 1 ? res.items : [...prev, ...res.items]));
+        setVotersPage(pageNo);
         setVotersTotal(res.total);
       } catch (e) {
-        setVotersError(e instanceof Error ? e.message : String(e));
+        if (seq !== votersRequest.current) return;
+        // Keep the loaded list if only a later page failed.
+        if (pageNo > 1) toast.error(e instanceof Error ? e.message : String(e));
+        else setVotersError(e instanceof Error ? e.message : String(e));
       } finally {
-        setVotersLoading(false);
+        if (seq === votersRequest.current) {
+          setVotersLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [api],
@@ -177,18 +197,27 @@ export default function PannaAssign() {
     if (!selectedWorker || selectedVoterIds.size === 0 || assigning) return;
     setAssigning(true);
     setAssignError(null);
+    const ids = Array.from(selectedVoterIds);
+    let assigned = 0;
+    let sent = 0;
     try {
-      const res = await api<{ assigned: number }>("/panna/assign", {
-        method: "POST",
-        body: JSON.stringify({
-          workerId: selectedWorker.id,
-          voterIds: Array.from(selectedVoterIds),
-        }),
-      });
-      setAssignedCount(res.assigned);
+      // The API takes at most 500 voters per call.
+      for (let i = 0; i < ids.length; i += 500) {
+        const res = await api<{ assigned: number }>("/panna/assign", {
+          method: "POST",
+          body: JSON.stringify({ workerId: selectedWorker.id, voterIds: ids.slice(i, i + 500) }),
+        });
+        assigned += res.assigned;
+        sent = i + 500;
+      }
+      setAssignedCount(assigned);
       setSelectedVoterIds(new Set());
     } catch (e) {
-      setAssignError(e instanceof Error ? e.message : String(e));
+      const reason = e instanceof Error ? e.message : String(e);
+      const done = lang === "te" ? `${assigned} మంది కేటాయించబడ్డారు. ` : `${assigned} assigned so far. `;
+      setAssignError(sent > 0 ? done + reason : reason);
+      // Keep only the voters that were not sent, so trying again finishes the job.
+      setSelectedVoterIds(new Set(ids.slice(sent)));
     } finally {
       setAssigning(false);
     }
@@ -199,16 +228,10 @@ export default function PannaAssign() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable
-          onPress={() => (step === 1 ? router.back() : setStep((s) => (s - 1) as Step))}
-          hitSlop={12}
-        >
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader
+        title={title}
+        onBack={step === 1 ? undefined : () => setStep((s) => (s - 1) as Step)}
+      />
 
       <StepIndicator step={step} lang={lang} />
 
@@ -395,6 +418,22 @@ export default function PannaAssign() {
                   onToggle={() => toggleVoter(item.id)}
                 />
               )}
+              ListFooterComponent={
+                voters.length < votersTotal && selectedBooth ? (
+                  <Pressable
+                    onPress={() => void loadBoothVoters(selectedBooth, votersPage + 1)}
+                    disabled={loadingMore}
+                    style={{ paddingVertical: 14, alignItems: "center" }}
+                  >
+                    <Text style={st.selectAllText}>
+                      {loadingMore
+                        ? (lang === "te" ? "లోడ్ అవుతోంది…" : "Loading…")
+                        : (lang === "te" ? "ఇంకా చూపించు" : "Load more")}
+                      {`  (${voters.length}/${votersTotal})`}
+                    </Text>
+                  </Pressable>
+                ) : null
+              }
               ListEmptyComponent={
                 <StateView
                   glyph="🗳️"
@@ -514,7 +553,7 @@ const st = StyleSheet.create({
   stepDotDone: { backgroundColor: colors.green, borderColor: colors.green },
   stepDotText: { fontSize: 12, fontWeight: "700", color: colors.textMuted, fontFamily, lineHeight: lh(12) },
   stepDotTextActive: { color: "#fff" },
-  stepLabel: { fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11) },
+  stepLabel: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
   stepLabelActive: { color: colors.text, fontWeight: "700" },
 
   sectionLabel: { fontSize: 13, fontWeight: "700", color: colors.textMuted, fontFamily, lineHeight: lh(13), marginBottom: 10 },
@@ -584,7 +623,7 @@ const st = StyleSheet.create({
   checkboxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
   dot: { width: 10, height: 10, borderRadius: 5 },
   checkName: { fontSize: 14, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(14) },
-  checkMeta: { fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11), marginTop: 1 },
+  checkMeta: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginTop: 1 },
 
   stickyBar: {
     position: "absolute", left: 0, right: 0, bottom: 0,

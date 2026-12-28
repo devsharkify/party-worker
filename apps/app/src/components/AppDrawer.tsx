@@ -3,16 +3,21 @@ import {
   Animated,
   Dimensions,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
 import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../auth/auth-context";
 import { useDrawer } from "../context/drawer-context";
+import { LanguageSwitch } from "./LanguageSwitch";
 import { RemoteImage } from "./RemoteImage";
-import { colors, fontFamily, fontWeight, lh, radius, shadow } from "../theme";
+import { colors, fontFamily, lh, radius } from "../theme";
 
 const SCREEN_W = Dimensions.get("window").width;
 const DRAWER_W = Math.min(300, SCREEN_W * 0.8);
@@ -27,15 +32,16 @@ interface DrawerItem {
 }
 
 const ITEMS: DrawerItem[] = [
-  { label: "My Voters", labelTe: "నా ఓటర్లు", icon: "users", href: "/panna" },
   { label: "Updates", labelTe: "అప్‌డేట్లు", icon: "bell", href: "/(tabs)/updates" },
   { label: "Grievances", labelTe: "ఫిర్యాదులు", icon: "alert-circle", href: "/(tabs)/grievances" },
-  { label: "Voter Roll", labelTe: "ఓటర్ల జాబితా", icon: "users", href: "/voters" },
+  { label: "Voter Roll", labelTe: "ఓటర్ల జాబితా", icon: "list", href: "/voters" },
   { label: "My Videos", labelTe: "నా వీడియోలు", icon: "film", href: "/my-videos" },
   { label: "Submit Content", labelTe: "కంటెంట్ పంపండి", icon: "upload", href: "/submit-content" },
   { label: "My Submissions", labelTe: "నా సమర్పణలు", icon: "inbox", href: "/my-submissions" },
   { label: "Profile", labelTe: "ప్రొఫైల్", icon: "user", href: "/(tabs)/profile" },
 ];
+
+const TEAM_ITEM: DrawerItem = { label: "My Team", labelTe: "నా బృందం", icon: "users", href: "/(tabs)/team" };
 
 /** Leader-only drawer entries (shown when the role can review). */
 const LEADER_ITEMS: DrawerItem[] = [
@@ -60,6 +66,8 @@ export function AppDrawer() {
   const { isOpen, close } = useDrawer();
   const { user } = useAuth();
   const router = useRouter();
+  const { bottom } = useSafeAreaInsets();
+  const te = useTranslation().i18n.language !== "en";
   const slideX = useRef(new Animated.Value(-DRAWER_W)).current;
   const opacity = useRef(new Animated.Value(0)).current;
 
@@ -84,6 +92,7 @@ export function AppDrawer() {
 
   return (
     <View style={[StyleSheet.absoluteFill, { pointerEvents: isOpen ? "auto" : "none" } as never]}>
+      {isOpen ? <StatusBar style="light" /> : null}
       {/* Scrim */}
       <Animated.View style={[st.scrim, { opacity }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} />
@@ -106,31 +115,25 @@ export function AppDrawer() {
           </View>
         </View>
 
-        <View style={st.divider} />
 
         {/* Nav items */}
-        {[...ITEMS, ...(user && REVIEWER_ROLES.has(user.role) ? LEADER_ITEMS : [])].map((item) => (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 8 }}>
+        {[...(user?.isLeader ? [TEAM_ITEM] : []), ...ITEMS, ...(user && REVIEWER_ROLES.has(user.role) ? LEADER_ITEMS : [])].map((item) => (
           <Pressable
             key={item.href}
             onPress={() => navigate(item.href)}
             style={({ pressed }) => [st.item, pressed && st.itemPressed]}
           >
             <View style={st.itemIcon}>
-              <Feather name={item.icon} size={18} color={colors.gold} />
+              <Feather name={item.icon} size={18} color={colors.primary} />
             </View>
-            <View>
-              <Text style={st.itemLabel}>{item.label}</Text>
-              <Text style={st.itemLabelTe}>{item.labelTe}</Text>
-            </View>
+            <Text style={st.itemLabel}>{te ? item.labelTe : item.label}</Text>
+            <Feather name="chevron-right" size={16} color={colors.textMuted} />
           </Pressable>
         ))}
-
-        <View style={st.divider} />
-
-        {/* App name at bottom */}
-        <View style={st.appBrand}>
-          <Feather name="star" size={16} color={colors.gold} />
-          <Text style={st.appName}>myTRS</Text>
+        </ScrollView>
+        <View style={[st.footer, { paddingBottom: Math.max(bottom, 12) }]}>
+          <LanguageSwitch />
         </View>
       </Animated.View>
     </View>
@@ -138,72 +141,48 @@ export function AppDrawer() {
 }
 
 const st = StyleSheet.create({
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.60)",
-  },
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(10,21,53,0.45)" },
   panel: {
     position: "absolute",
     left: 0,
     top: 0,
     bottom: 0,
     width: DRAWER_W,
-    backgroundColor: colors.navy,
-    borderRightWidth: 3,
-    borderRightColor: colors.primary,
-    paddingTop: 52,
-    paddingBottom: 24,
-    ...shadow,
+    backgroundColor: colors.bg,
+    borderTopRightRadius: radius.xl,
+    borderBottomRightRadius: radius.xl,
+    overflow: "hidden",
   },
   userCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
     paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 68,
-    backgroundColor: colors.navyDark,
-    marginTop: -52,
-    marginBottom: 0,
+    paddingBottom: 22,
+    paddingTop: 60,
+    backgroundColor: colors.primaryDark,
   },
+  footer: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, paddingHorizontal: 16 },
   avatarCircle: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 2.5,
-    borderColor: colors.gold,
   },
-  avatarInitial: { color: "#fff", fontSize: 20, fontWeight: fontWeight.bold, fontFamily: fontFamily, lineHeight: lh(20) },
-  userName: { color: "#fff", fontSize: 16, fontWeight: fontWeight.bold, fontFamily: fontFamily, lineHeight: lh(16) },
-  userRole: { color: colors.textMutedOnDark, fontSize: 12, marginTop: 2, fontFamily: fontFamily, lineHeight: lh(12) },
-  divider: { height: 1, backgroundColor: colors.borderOnDark, marginVertical: 8 },
-  item: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  itemPressed: { backgroundColor: "rgba(232,168,32,0.15)" },
+  avatarInitial: { color: "#fff", fontSize: 20, fontWeight: "700", fontFamily, lineHeight: lh(20) },
+  userName: { color: "#fff", fontSize: 18, fontWeight: "700", fontFamily, lineHeight: lh(18) },
+  userRole: { color: colors.textMutedOnDark, fontSize: 13, fontFamily, lineHeight: lh(13) },
+  item: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, paddingVertical: 10 },
+  itemPressed: { backgroundColor: colors.bgDeep },
   itemIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.md,
-    backgroundColor: "rgba(232,168,32,0.18)",
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  itemLabel: { color: "#fff", fontSize: 15, fontWeight: fontWeight.semibold, fontFamily: fontFamily, lineHeight: lh(15) },
-  itemLabelTe: { color: colors.textMutedOnDark, fontSize: 11, marginTop: 1, fontFamily: fontFamily, lineHeight: lh(11) },
-  appBrand: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-  },
-  appName: { color: colors.gold, fontSize: 14, fontWeight: fontWeight.bold, fontFamily: fontFamily, lineHeight: lh(14) },
+  itemLabel: { flex: 1, color: colors.text, fontSize: 16, fontWeight: "600", fontFamily, lineHeight: lh(16) },
 });

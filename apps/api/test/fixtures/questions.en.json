@@ -1,0 +1,1564 @@
+[
+ {
+  "q": "how many females",
+  "expect": {
+   "intent": "count",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many femlaes are there",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many mails",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many malse voters",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "number of ladies",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many gents",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "count of gents voters",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "total women voters",
+  "expect": {
+   "intent": "count",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many womens",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many mens are there",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many guys",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many female voter",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many feemale",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many transgenders",
+  "expect": {
+   "gender": "O"
+  }
+ },
+ {
+  "q": "how many third gender voters",
+  "expect": {
+   "gender": "O"
+  }
+ },
+ {
+  "q": "females count",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "ladies list",
+  "expect": {
+   "intent": "list",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "pls show all lady voters",
+  "expect": {
+   "intent": "list",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "tell me total number of male voters sir",
+  "expect": {
+   "intent": "count",
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many women are there in total",
+  "expect": {
+   "intent": "count",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "male voters count",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many persons are female",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "how many are males",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many of them are women",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "ladies above sixty",
+  "expect": {
+   "gender": "F",
+   "ageMin": 61
+  }
+ },
+ {
+  "q": "ladies above 60",
+  "expect": {
+   "gender": "F",
+   "ageMin": 61
+  }
+ },
+ {
+  "q": "gents below forty",
+  "expect": {
+   "gender": "M",
+   "ageMax": 39
+  }
+ },
+ {
+  "q": "females under 30",
+  "expect": {
+   "gender": "F",
+   "ageMax": 29
+  }
+ },
+ {
+  "q": "males over 50",
+  "expect": {
+   "gender": "M",
+   "ageMin": 51
+  }
+ },
+ {
+  "q": "women at least 40",
+  "expect": {
+   "gender": "F",
+   "ageMin": 40
+  }
+ },
+ {
+  "q": "women at least 40 years old",
+  "expect": {
+   "gender": "F",
+   "ageMin": 40
+  }
+ },
+ {
+  "q": "men at most 35",
+  "expect": {
+   "gender": "M",
+   "ageMax": 35
+  }
+ },
+ {
+  "q": "voters minimum age 25",
+  "expect": {
+   "ageMin": 25
+  }
+ },
+ {
+  "q": "voters maximum age 45",
+  "expect": {
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "minimum 60 years",
+  "expect": {
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "not more than 30 years",
+  "expect": {
+   "ageMax": 30
+  }
+ },
+ {
+  "q": "not less than 50",
+  "expect": {
+   "ageMin": 50
+  }
+ },
+ {
+  "q": "no more than 25",
+  "expect": {
+   "ageMax": 25
+  }
+ },
+ {
+  "q": "aged between 30 to 40",
+  "expect": {
+   "ageMin": 30,
+   "ageMax": 40
+  }
+ },
+ {
+  "q": "aged between thirty and forty",
+  "expect": {
+   "ageMin": 30,
+   "ageMax": 40
+  }
+ },
+ {
+  "q": "age between 18 and 25",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 25
+  }
+ },
+ {
+  "q": "18 to 25 yr",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 25
+  }
+ },
+ {
+  "q": "18 to 25 yrs old voters",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 25
+  }
+ },
+ {
+  "q": "voters 18-25",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 25
+  }
+ },
+ {
+  "q": "from 40 to 50 years",
+  "expect": {
+   "ageMin": 40,
+   "ageMax": 50
+  }
+ },
+ {
+  "q": "how many are 30s",
+  "expect": {
+   "ageMin": 30,
+   "ageMax": 39
+  }
+ },
+ {
+  "q": "people in their 40s",
+  "expect": {
+   "ageMin": 40,
+   "ageMax": 49
+  }
+ },
+ {
+  "q": "women in their thirties",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 39
+  }
+ },
+ {
+  "q": "females in 50s",
+  "expect": {
+   "gender": "F",
+   "ageMin": 50,
+   "ageMax": 59
+  }
+ },
+ {
+  "q": "how many 20s",
+  "expect": {
+   "ageMin": 20,
+   "ageMax": 29
+  }
+ },
+ {
+  "q": "forty five year old voters",
+  "expect": {
+   "ageMin": 45,
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "voters aged forty five",
+  "expect": {
+   "ageMin": 45,
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "age 45",
+  "expect": {
+   "ageMin": 45,
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "45 year old",
+  "expect": {
+   "ageMin": 45,
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "45 yrs",
+  "expect": {
+   "ageMin": 45,
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "aged 45 years",
+  "expect": {
+   "ageMin": 45,
+   "ageMax": 45
+  }
+ },
+ {
+  "q": "60 and above",
+  "expect": {
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "60 or above males",
+  "expect": {
+   "gender": "M",
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "60 plus ladies",
+  "expect": {
+   "gender": "F",
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "60+",
+  "expect": {
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "above 60 years",
+  "expect": {
+   "ageMin": 61
+  }
+ },
+ {
+  "q": "sixty plus",
+  "expect": {
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "seventy and above",
+  "expect": {
+   "ageMin": 70
+  }
+ },
+ {
+  "q": "eighty years and above",
+  "expect": {
+   "ageMin": 80
+  }
+ },
+ {
+  "q": "more than 80",
+  "expect": {
+   "ageMin": 81
+  }
+ },
+ {
+  "q": "older than 70",
+  "expect": {
+   "ageMin": 71
+  }
+ },
+ {
+  "q": "younger than 25",
+  "expect": {
+   "ageMax": 24
+  }
+ },
+ {
+  "q": "less than 21 years",
+  "expect": {
+   "ageMax": 20
+  }
+ },
+ {
+  "q": "below 18",
+  "expect": {
+   "ageMax": 17
+  }
+ },
+ {
+  "q": "senior citizens",
+  "expect": {
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "how many senior citizen women",
+  "expect": {
+   "gender": "F",
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "senior ladies",
+  "expect": {
+   "gender": "F",
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "old men",
+  "expect": {
+   "gender": "M",
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "elderly voters",
+  "expect": {
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "youth voters",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 35
+  }
+ },
+ {
+  "q": "youngsters",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 35
+  }
+ },
+ {
+  "q": "young women",
+  "expect": {
+   "gender": "F",
+   "ageMin": 18,
+   "ageMax": 35
+  }
+ },
+ {
+  "q": "first time voters",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 19
+  }
+ },
+ {
+  "q": "new voters",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 19
+  }
+ },
+ {
+  "q": "middle aged men",
+  "expect": {
+   "gender": "M",
+   "ageMin": 40,
+   "ageMax": 59
+  }
+ },
+ {
+  "q": "how many are 18 years old",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 18
+  }
+ },
+ {
+  "q": "age greater than 65",
+  "expect": {
+   "ageMin": 66
+  }
+ },
+ {
+  "q": "age >= 65",
+  "expect": {
+   "ageMin": 65
+  }
+ },
+ {
+  "q": "age > 65",
+  "expect": {
+   "ageMin": 66
+  }
+ },
+ {
+  "q": "age < 30",
+  "expect": {
+   "ageMax": 29
+  }
+ },
+ {
+  "q": "age <= 30",
+  "expect": {
+   "ageMax": 30
+  }
+ },
+ {
+  "q": "age between 20-30 male",
+  "expect": {
+   "gender": "M",
+   "ageMin": 20,
+   "ageMax": 30
+  }
+ },
+ {
+  "q": "males aged 30 to 40 years",
+  "expect": {
+   "gender": "M",
+   "ageMin": 30,
+   "ageMax": 40
+  }
+ },
+ {
+  "q": "female voters whose age is above 50",
+  "expect": {
+   "gender": "F",
+   "ageMin": 51
+  }
+ },
+ {
+  "q": "voters who are above 90",
+  "expect": {
+   "ageMin": 91
+  }
+ },
+ {
+  "q": "100 years old",
+  "expect": {
+   "ageMin": 100,
+   "ageMax": 100
+  }
+ },
+ {
+  "q": "above 100",
+  "expect": {
+   "ageMin": 101
+  }
+ },
+ {
+  "q": "above 60 years ladies in booth 12",
+  "expect": {
+   "gender": "F",
+   "ageMin": 61,
+   "partNo": 12
+  }
+ },
+ {
+  "q": "booth no. 12",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "how many voters in booth 12",
+  "expect": {
+   "intent": "count",
+   "partNo": 12
+  }
+ },
+ {
+  "q": "PS 12",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "ps no 12 voters",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "polling station 45",
+  "expect": {
+   "partNo": 45
+  }
+ },
+ {
+  "q": "polling station number 45",
+  "expect": {
+   "partNo": 45
+  }
+ },
+ {
+  "q": "part 12",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "part no 12 females",
+  "expect": {
+   "partNo": 12,
+   "gender": "F"
+  }
+ },
+ {
+  "q": "part number 7 count",
+  "expect": {
+   "partNo": 7
+  }
+ },
+ {
+  "q": "booth # 9",
+  "expect": {
+   "partNo": 9
+  }
+ },
+ {
+  "q": "booth number twelve",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "PS-12",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "ps12",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "booth12",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "12th booth",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "booth no 12 women above 40",
+  "expect": {
+   "partNo": 12,
+   "gender": "F",
+   "ageMin": 41
+  }
+ },
+ {
+  "q": "women above 40 in part 12",
+  "expect": {
+   "partNo": 12,
+   "gender": "F",
+   "ageMin": 41
+  }
+ },
+ {
+  "q": "polling booth 30 males",
+  "expect": {
+   "partNo": 30,
+   "gender": "M"
+  }
+ },
+ {
+  "q": "list voters of booth 100",
+  "expect": {
+   "intent": "list",
+   "partNo": 100
+  }
+ },
+ {
+  "q": "how many voters booth 1",
+  "expect": {
+   "partNo": 1
+  }
+ },
+ {
+  "q": "in polling station no. 88 how many men",
+  "expect": {
+   "partNo": 88,
+   "gender": "M"
+  }
+ },
+ {
+  "q": "house no 8-1-2",
+  "expect": {
+   "houseNo": "8-1-2"
+  }
+ },
+ {
+  "q": "house number 12",
+  "expect": {
+   "houseNo": "12"
+  }
+ },
+ {
+  "q": "h.no 12-5",
+  "expect": {
+   "houseNo": "12-5"
+  }
+ },
+ {
+  "q": "hno 12-5",
+  "expect": {
+   "houseNo": "12-5"
+  }
+ },
+ {
+  "q": "door no 4-5-6",
+  "expect": {
+   "houseNo": "4-5-6"
+  }
+ },
+ {
+  "q": "flat no 301",
+  "expect": {
+   "houseNo": "301"
+  }
+ },
+ {
+  "q": "who lives in house 8-1-2",
+  "expect": {
+   "intent": "list",
+   "houseNo": "8-1-2"
+  }
+ },
+ {
+  "q": "how many voters in house no 3-4/1",
+  "expect": {
+   "houseNo": "3-4/1"
+  }
+ },
+ {
+  "q": "house 12 in booth 5",
+  "expect": {
+   "houseNo": "12",
+   "partNo": 5
+  }
+ },
+ {
+  "q": "members of house #44",
+  "expect": {
+   "houseNo": "44"
+  }
+ },
+ {
+  "q": "voters named ravi",
+  "expect": {
+   "nameWords": [
+    "ravi"
+   ]
+  }
+ },
+ {
+  "q": "names starting with ra",
+  "expect": {
+   "nameWords": [
+    "ra"
+   ]
+  }
+ },
+ {
+  "q": "name starts with sha",
+  "expect": {
+   "nameWords": [
+    "sha"
+   ]
+  }
+ },
+ {
+  "q": "names beginning with k",
+  "expect": {
+   "nameWords": [
+    "k"
+   ]
+  }
+ },
+ {
+  "q": "names ending with reddy",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "surname reddy",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "surname is reddy",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "last name reddy",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "how many reddys",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "how many reddy voters",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "how many shaik",
+  "expect": {
+   "nameWords": [
+    "shaik"
+   ]
+  }
+ },
+ {
+  "q": "how many sheikh",
+  "expect": {
+   "nameWords": [
+    "sheikh"
+   ]
+  }
+ },
+ {
+  "q": "how many shaikh voters",
+  "expect": {
+   "nameWords": [
+    "shaikh"
+   ]
+  }
+ },
+ {
+  "q": "people called mohammed",
+  "expect": {
+   "nameWords": [
+    "mohammed"
+   ]
+  }
+ },
+ {
+  "q": "name contains khan",
+  "expect": {
+   "nameWords": [
+    "khan"
+   ]
+  }
+ },
+ {
+  "q": "names like khan",
+  "expect": {
+   "nameWords": [
+    "khan"
+   ]
+  }
+ },
+ {
+  "q": "voters with name srinivas",
+  "expect": {
+   "nameWords": [
+    "srinivas"
+   ]
+  }
+ },
+ {
+  "q": "voters whose name is lakshmi",
+  "expect": {
+   "nameWords": [
+    "lakshmi"
+   ]
+  }
+ },
+ {
+  "q": "female voters named lakshmi",
+  "expect": {
+   "gender": "F",
+   "nameWords": [
+    "lakshmi"
+   ]
+  }
+ },
+ {
+  "q": "lakshmi",
+  "expect": {
+   "nameWords": [
+    "lakshmi"
+   ]
+  }
+ },
+ {
+  "q": "find ravi kumar",
+  "expect": {
+   "nameWords": [
+    "ravi",
+    "kumar"
+   ]
+  }
+ },
+ {
+  "q": "search ravi kumar",
+  "expect": {
+   "nameWords": [
+    "ravi",
+    "kumar"
+   ]
+  }
+ },
+ {
+  "q": "find voter ravi kumar",
+  "expect": {
+   "nameWords": [
+    "ravi",
+    "kumar"
+   ]
+  }
+ },
+ {
+  "q": "show 'ravi kumar'",
+  "expect": {
+   "nameWords": [
+    "ravi",
+    "kumar"
+   ]
+  }
+ },
+ {
+  "q": "how many Venkata Reddy are there",
+  "expect": {
+   "nameWords": [
+    "venkata",
+    "reddy"
+   ]
+  }
+ },
+ {
+  "q": "men named ravi above 40",
+  "expect": {
+   "gender": "M",
+   "nameWords": [
+    "ravi"
+   ],
+   "ageMin": 41
+  }
+ },
+ {
+  "q": "how many people have the name naidu",
+  "expect": {
+   "nameWords": [
+    "naidu"
+   ]
+  }
+ },
+ {
+  "q": "how many with surname naidu",
+  "expect": {
+   "nameWords": [
+    "naidu"
+   ]
+  }
+ },
+ {
+  "q": "count of khans",
+  "expect": {
+   "nameWords": [
+    "khan"
+   ]
+  }
+ },
+ {
+  "q": "names starting with sh in booth 5",
+  "expect": {
+   "nameWords": [
+    "sh"
+   ],
+   "partNo": 5
+  }
+ },
+ {
+  "q": "who is the oldest voter",
+  "expect": {
+   "intent": "oldest"
+  }
+ },
+ {
+  "q": "oldest woman",
+  "expect": {
+   "intent": "oldest",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "oldest male in booth 12",
+  "expect": {
+   "intent": "oldest",
+   "gender": "M",
+   "partNo": 12
+  }
+ },
+ {
+  "q": "eldest",
+  "expect": {
+   "intent": "oldest"
+  }
+ },
+ {
+  "q": "who is the youngest",
+  "expect": {
+   "intent": "youngest"
+  }
+ },
+ {
+  "q": "youngest lady voter",
+  "expect": {
+   "intent": "youngest",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "youngest voter in booth 3",
+  "expect": {
+   "intent": "youngest",
+   "partNo": 3
+  }
+ },
+ {
+  "q": "average age",
+  "expect": {
+   "intent": "avgAge"
+  }
+ },
+ {
+  "q": "what is the average age of women",
+  "expect": {
+   "intent": "avgAge",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "avg age of voters in booth 4",
+  "expect": {
+   "intent": "avgAge",
+   "partNo": 4
+  }
+ },
+ {
+  "q": "mean age of males",
+  "expect": {
+   "intent": "avgAge",
+   "gender": "M"
+  }
+ },
+ {
+  "q": "average age of the voters",
+  "expect": {
+   "intent": "avgAge"
+  }
+ },
+ {
+  "q": "what is the avg. age",
+  "expect": {
+   "intent": "avgAge"
+  }
+ },
+ {
+  "q": "average of age",
+  "expect": {
+   "intent": "avgAge"
+  }
+ },
+ {
+  "q": "how old are voters on average",
+  "expect": {
+   "intent": "avgAge"
+  }
+ },
+ {
+  "q": "list all voters above 80",
+  "expect": {
+   "intent": "list",
+   "ageMin": 81
+  }
+ },
+ {
+  "q": "show me ladies above 70",
+  "expect": {
+   "intent": "list",
+   "gender": "F",
+   "ageMin": 71
+  }
+ },
+ {
+  "q": "give me the list of senior citizens",
+  "expect": {
+   "intent": "list",
+   "ageMin": 60
+  }
+ },
+ {
+  "q": "names of men above 90",
+  "expect": {
+   "intent": "list",
+   "gender": "M",
+   "ageMin": 91
+  }
+ },
+ {
+  "q": "list females in booth 12",
+  "expect": {
+   "intent": "list",
+   "gender": "F",
+   "partNo": 12
+  }
+ },
+ {
+  "q": "can you show me gents aged between 30 to 40",
+  "expect": {
+   "intent": "list",
+   "gender": "M",
+   "ageMin": 30,
+   "ageMax": 40
+  }
+ },
+ {
+  "q": "display voters list booth 7",
+  "expect": {
+   "intent": "list",
+   "partNo": 7
+  }
+ },
+ {
+  "q": "pls tell me how many senior ladies are there in part 9",
+  "expect": {
+   "intent": "count",
+   "gender": "F",
+   "ageMin": 60,
+   "partNo": 9
+  }
+ },
+ {
+  "q": "total voters",
+  "expect": {
+   "intent": "count"
+  }
+ },
+ {
+  "q": "how many voters",
+  "expect": {
+   "intent": "count"
+  }
+ },
+ {
+  "q": "how many voters are there in total",
+  "expect": {
+   "intent": "count"
+  }
+ },
+ {
+  "q": "what is the total strength",
+  "expect": {
+   "intent": "count"
+  }
+ },
+ {
+  "q": "help",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "what can you do",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "how to use this",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "examples",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "what can i ask",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "what questions can i ask you",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "hi",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "hello",
+  "expect": {
+   "intent": "help"
+  }
+ },
+ {
+  "q": "split by age",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "age wise",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "age wise breakup of women",
+  "expect": {
+   "groupBy": "ageBand",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "age group wise count",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "age groups",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "age distribution",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "age brackets",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "by age group",
+  "expect": {
+   "groupBy": "ageBand"
+  }
+ },
+ {
+  "q": "ward wise",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "ward wise count",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "booth wise",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "booth wise count of women",
+  "expect": {
+   "groupBy": "booth",
+   "gender": "F"
+  }
+ },
+ {
+  "q": "polling station wise",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "part wise voters",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "per booth",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "each booth",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "which booth has the most voters",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "top booths by voters",
+  "expect": {
+   "groupBy": "booth"
+  }
+ },
+ {
+  "q": "male female ratio",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "male to female ratio",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "sex ratio",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "gender ratio",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "gender wise",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "gender split",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "male vs female",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "men and women split",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "percentage of women",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "what percent are women",
+  "expect": {
+   "gender": "F"
+  }
+ },
+ {
+  "q": "percentage of males",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "how many percent of voters are above 60",
+  "expect": {
+   "ageMin": 61
+  }
+ },
+ {
+  "q": "gender breakdown in booth 12",
+  "expect": {
+   "groupBy": "gender",
+   "partNo": 12
+  }
+ },
+ {
+  "q": "gender wise count in booth 12",
+  "expect": {
+   "groupBy": "gender",
+   "partNo": 12
+  }
+ },
+ {
+  "q": "male female count",
+  "expect": {
+   "groupBy": "gender"
+  }
+ },
+ {
+  "q": "how many voters are not women",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "voters other than women",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "not female",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "men or women above 60",
+  "expect": {
+   "ageMin": 61,
+   "gender": null
+  }
+ },
+ {
+  "q": "males and females above 60",
+  "expect": {
+   "ageMin": 61,
+   "gender": null
+  }
+ },
+ {
+  "q": "how many reddy or naidu",
+  "expect": {
+   "nameWords": [
+    "reddy",
+    "naidu"
+   ]
+  }
+ },
+ {
+  "q": "women above 40 and men below 30",
+  "expect": {
+   "gender": null
+  }
+ },
+ {
+  "q": "excluding women",
+  "expect": {
+   "gender": "M"
+  }
+ },
+ {
+  "q": "booth 12 or booth 13",
+  "expect": {
+   "partNo": 12
+  }
+ },
+ {
+  "q": "age between 30 and 40 but not women",
+  "expect": {
+   "ageMin": 30,
+   "ageMax": 40,
+   "gender": "M"
+  }
+ }
+]

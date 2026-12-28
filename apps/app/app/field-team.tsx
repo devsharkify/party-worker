@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../src/auth/auth-context";
 import { StateView } from "../src/components/StateView";
 import { RowSkeleton } from "../src/components/Skeleton";
+import { ScreenHeader } from "../src/components/ScreenHeader";
 import { colors, fontFamily, lh, radius } from "../src/theme";
 import { isFresh, timeAgo, type FieldTeamMember } from "../src/lib/field";
 
@@ -30,7 +31,7 @@ export default function FieldTeamScreen() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
 
   const [members, setMembers] = useState<FieldTeamMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,20 +73,12 @@ export default function FieldTeamScreen() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <View style={{ flex: 1, alignItems: "center" }}>
-          <Text style={st.headerTitle}>{title}</Text>
-          {!loading ? (
-            <Text style={st.headerSub}>
-              {lang === "te" ? `${onDutyCount} మంది డ్యూటీలో` : `${onDutyCount} on duty`}
-            </Text>
-          ) : null}
-        </View>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
+      {!loading ? (
+        <Text style={st.headerSub}>
+          {lang === "te" ? `${onDutyCount} మంది డ్యూటీలో` : `${onDutyCount} on duty`}
+        </Text>
+      ) : null}
 
       {error && members.length === 0 ? (
         <StateView
@@ -171,13 +164,7 @@ export default function FieldTeamScreen() {
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12,
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
-  headerSub: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginTop: 1 },
+  headerSub: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), paddingHorizontal: 16, paddingBottom: 10 },
 
   row: {
     flexDirection: "row", alignItems: "center", gap: 12,
@@ -186,7 +173,7 @@ const st = StyleSheet.create({
   },
   dot: { width: 12, height: 12, borderRadius: 6 },
   name: { fontSize: 15, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(15) },
-  meta: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginTop: 1 },
+  meta: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), paddingHorizontal: 16, paddingBottom: 10 },
   seen: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginTop: 2 },
   mapBtn: {
     width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primarySoft,

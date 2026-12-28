@@ -2,11 +2,43 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: "Anek Telugu";
+  src: url("/fonts/anek-telugu-telugu.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+  unicode-range: U+0951-0952, U+0964-0965, U+0C00-0C7F, U+1CDA, U+1CF2, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Anek Telugu";
+  src: url("/fonts/anek-telugu-latin.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
 }
 
 body {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: #f6f6f3;
+  color: #0f1f4e;
+  /* Telugu has marks above and below the line. */
+  line-height: 1.55;
+}
+
+/* One visible keyboard focus style everywhere. */
+:focus-visible {
+  outline: 2px solid #1a3580;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

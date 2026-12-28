@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   LEADER_ROLES,
   TIER_LABELS,
@@ -12,6 +12,8 @@ import {
 import { PrismaService } from "../prisma/prisma.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 import { newId } from "../auth/crypto.util";
+
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 @Injectable()
 export class UsersService {
@@ -71,11 +73,15 @@ export class UsersService {
 
   /** Accepts a data URL (data:image/png;base64,...) — works for web + native. */
   async setPhotoFromDataUrl(userId: string, dataUrl: string): Promise<UserPublic> {
-    const match = /^data:(image\/[a-z]+);base64,(.+)$/i.exec(dataUrl);
-    if (!match) throw new NotFoundException("Invalid image data URL");
-    const contentType = match[1]!;
-    const ext = contentType.split("/")[1] ?? "png";
+    // Raster formats only: an SVG served from our own domain could carry a script.
+    const match = /^data:image\/(png|jpe?g|webp);base64,(.+)$/i.exec(dataUrl);
+    if (!match) throw new BadRequestException("Please choose a PNG, JPG or WebP photo.");
+    const ext = match[1]!.toLowerCase().replace("jpeg", "jpg");
+    const contentType = `image/${ext === "jpg" ? "jpeg" : ext}`;
     const buffer = Buffer.from(match[2]!, "base64");
+    if (buffer.length > MAX_PHOTO_BYTES) {
+      throw new BadRequestException("That photo is too large. Please choose one under 5 MB.");
+    }
     const key = `profile/${userId}/${newId()}.${ext}`;
     const { url } = await this.storage.put(key, buffer, contentType);
     await this.prisma.user.update({ where: { id: userId }, data: { photoUrl: url } });

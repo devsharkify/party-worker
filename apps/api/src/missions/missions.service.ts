@@ -108,6 +108,26 @@ export class MissionsService {
   }
 
   /**
+   * Worker taps "complete": only counts once they have really shared something
+   * that matches the mission while it was running.
+   */
+  async completeIfShared(userId: string, missionId: string): Promise<{ pointsAwarded: number }> {
+    const mission = await this.prisma.mission.findUnique({ where: { id: missionId } });
+    if (!mission) return { pointsAwarded: 0 };
+    const share = await this.prisma.shareEvent.findFirst({
+      where: {
+        userId,
+        ...(mission.creativeId ? { creativeId: mission.creativeId } : {}),
+        basePointsAwarded: { gt: 0 },
+        shareIntentAt: { gte: mission.startsAt, lte: mission.endsAt },
+      },
+      select: { id: true },
+    });
+    if (!share) return { pointsAwarded: 0 };
+    return this.complete(userId, missionId);
+  }
+
+  /**
    * Record mission completion + award bonus if:
    * - mission window is active
    * - user hasn't completed it yet
@@ -122,12 +142,12 @@ export class MissionsService {
       return { pointsAwarded: 0 };
     }
 
-    const existing = await this.prisma.missionCompletion.findUnique({
-      where: { missionId_userId: { missionId, userId } },
+    // The unique (missionId, userId) row is the claim: only the insert that wins pays.
+    const claimed = await this.prisma.missionCompletion.createMany({
+      data: [{ missionId, userId }],
+      skipDuplicates: true,
     });
-    if (existing) return { pointsAwarded: 0 };
-
-    await this.prisma.missionCompletion.create({ data: { missionId, userId } });
+    if (claimed.count === 0) return { pointsAwarded: 0 };
     await this.scoring.award(userId, "mission_bonus", mission.bonusPoints, { missionId });
     return { pointsAwarded: mission.bonusPoints };
   }

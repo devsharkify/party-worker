@@ -14,9 +14,12 @@ const createMissionSchema = z.object({
   caption: z.string().max(300).optional(),
   hashtag: z.string().max(60).optional(),
   creativeId: z.string().optional(),
-  bonusPoints: z.number().int().positive().default(10),
-  startsAt: z.string().datetime(),
-  endsAt: z.string().datetime(),
+  bonusPoints: z.number().int().positive().max(1000).default(10),
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+}).refine((m) => new Date(m.endsAt) > new Date(m.startsAt), {
+  message: "The mission must end after it starts",
+  path: ["endsAt"],
 });
 
 type CreateMissionDto = z.infer<typeof createMissionSchema>;
@@ -53,9 +56,9 @@ export class MissionsController {
     return this.missions.create({ ...dto, createdById: user.id });
   }
 
-  /** Worker: mark a mission complete (awards bonus if window is active). */
+  /** Worker: claim a mission (pays only if they shared for it while it was active). */
   @Post(":id/complete")
   complete(@CurrentUser() user: AuthUser, @Param("id") id: string) {
-    return this.missions.complete(user.id, id);
+    return this.missions.completeIfShared(user.id, id);
   }
 }

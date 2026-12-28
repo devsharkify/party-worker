@@ -35,14 +35,14 @@ function waLink(phone: string): string {
 
 export default function InactiveMembersScreen() {
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const ll = (k: keyof typeof L) => L[k][lang] ?? L[k].en;
   const members = useApi<InactiveMember[]>("/team/inactive?days=7");
 
   if (members.error) {
     return (
       <View style={st.center}>
-        <Stack.Screen options={{ title: ll("title") }} />
+        <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
         <StateView tone="error" title={ll("title")} message={members.error} onRetry={() => void members.reload()} />
       </View>
     );
@@ -56,7 +56,7 @@ export default function InactiveMembersScreen() {
         <RefreshControl refreshing={members.refreshing} onRefresh={() => void members.refresh()} />
       }
     >
-      <Stack.Screen options={{ title: ll("title") }} />
+      <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
       <Text style={st.intro}>{ll("intro")}</Text>
 
       {members.loading ? (
@@ -83,6 +83,8 @@ export default function InactiveMembersScreen() {
               </Text>
             </View>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${m.name}`}
               onPress={() => void Linking.openURL(`tel:${m.phone}`)}
               style={({ pressed }) => [st.callBtn, pressed && { opacity: 0.8 }]}
               hitSlop={6}
@@ -90,6 +92,8 @@ export default function InactiveMembersScreen() {
               <Feather name="phone" size={18} color="#fff" />
             </Pressable>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`WhatsApp ${m.name}`}
               onPress={() => void Linking.openURL(waLink(m.phone))}
               style={({ pressed }) => [st.waBtn, pressed && { opacity: 0.8 }]}
               hitSlop={6}
@@ -104,8 +108,8 @@ export default function InactiveMembersScreen() {
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.cardMuted },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cardMuted },
+  wrap: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
   intro: { color: colors.textMuted, fontSize: 13, lineHeight: 19, marginBottom: 14, fontFamily },
   emptyBox: { alignItems: "center", paddingVertical: 40, gap: 8 },
   emptyTitle: { fontWeight: "700", fontSize: 16, color: colors.text, fontFamily, lineHeight: lh(16) },

@@ -1,6 +1,6 @@
 import type { Catalog } from "./en";
 
-/** Telugu catalog (default language). Mirrors en.ts shape. */
+/** Telugu catalog. Mirrors en.ts shape. */
 export const te: Catalog = {
   common: {
     appName: "myTRS సభ్యుడు",

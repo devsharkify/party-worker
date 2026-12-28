@@ -16,7 +16,12 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
+import { saveVoterEdit } from "../../src/lib/voter-edits";
+import { cachedGet, readCache } from "../../src/lib/local-cache";
+import { isOffline } from "../../src/lib/api-error";
+import { voterSlipText, whatsappLink } from "../../src/lib/voter-slip";
 import { StateView } from "../../src/components/StateView";
 import { SkeletonBlock } from "../../src/components/Skeleton";
 import { FamilyMemberRow } from "../../src/components/FamilyMemberRow";
@@ -37,15 +42,28 @@ import {
 const MARKABLE: Array<Exclude<VotingStatus, "unmarked">> = ["green", "yellow", "red"];
 
 /** Voter detail — status marking, election-day voted toggle, contact edit, family. */
+/** Voter details; without signal, the last copy or the entry from "my voters". */
+async function loadVoter(api: ReturnType<typeof useAuth>["api"], id: string): Promise<VoterDetail> {
+  try {
+    return (await cachedGet<VoterDetail>(api, `/voters/detail/${id}`)).data;
+  } catch (e) {
+    const mine = isOffline(e) ? await readCache<{ voters: Voter[] }>("/panna/mine") : null;
+    const voter = mine?.voters.find((v) => v.id === id);
+    if (!voter) throw e;
+    return { voter, family: [] };
+  }
+}
+
 export default function VoterDetailScreen() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [voter, setVoter] = useState<Voter | null>(null);
   const [family, setFamily] = useState<Voter[]>([]);
+  const [boothName, setBoothName] = useState<string | null>(null);
   const [history, setHistory] = useState<VoterHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -64,7 +82,8 @@ export default function VoterDetailScreen() {
       else setLoading(true);
       setError(null);
       try {
-        const res = await api<VoterDetail>(`/voters/detail/${id}`);
+        const res = await loadVoter(api, id);
+        setBoothName(res.boothName ?? null);
         setVoter(res.voter);
         setFamily(res.family);
         setMobile(res.voter.mobile ?? "");
@@ -90,8 +109,14 @@ export default function VoterDetailScreen() {
     void load();
   }, [load]);
 
-  async function patch(body: Record<string, unknown>): Promise<Voter> {
-    return api<Voter>(`/voters/detail/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+  async function patch(edit: Parameters<typeof saveVoterEdit>[1]): Promise<Voter> {
+    if (!voter) throw new Error("Voter not loaded.");
+    return saveVoterEdit(voter, edit);
+  }
+
+  function sendSlip() {
+    if (!voter) return;
+    void Linking.openURL(whatsappLink(voter.mobile, voterSlipText(voter, boothName, lang)));
   }
 
   /** Optimistic status mark — revert on failure. */
@@ -158,7 +183,7 @@ export default function VoterDetailScreen() {
       if (members.length > 0) {
         const results = await Promise.allSettled(
           members.map((f) =>
-            api<Voter>(`/voters/detail/${f.id}`, { method: "PATCH", body: JSON.stringify(coords) }),
+            saveVoterEdit(f, coords),
           ),
         );
         const updatedById = new Map<string, Voter>();
@@ -191,10 +216,9 @@ export default function VoterDetailScreen() {
     const prev = family;
     setFamily((cur) => cur.map((f) => (f.id === memberId ? { ...f, mobile: newMobile || null } : f)));
     try {
-      const updated = await api<Voter>(`/voters/detail/${memberId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ mobile: newMobile.trim() || null }),
-      });
+      const member = prev.find((f) => f.id === memberId);
+      if (!member) return;
+      const updated = await saveVoterEdit(member, { mobile: newMobile.trim() || null });
       setFamily((cur) => cur.map((f) => (f.id === memberId ? updated : f)));
     } catch (e) {
       setFamily(prev);
@@ -217,13 +241,7 @@ export default function VoterDetailScreen() {
 
   return (
     <KeyboardAvoidingView style={st.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       {loading ? (
         <View style={{ padding: 20 }}>
@@ -323,6 +341,17 @@ export default function VoterDetailScreen() {
               {locError ? <Text style={st.locError}>⚠️ {locError}</Text> : null}
             </View>
           </View>
+
+          <Pressable
+            onPress={sendSlip}
+            accessibilityRole="button"
+            style={({ pressed }) => [st.slipBtn, pressed && { opacity: 0.8 }]}
+          >
+            <Feather name="send" size={15} color={colors.primary} />
+            <Text style={st.slipBtnText}>
+              {lang === "te" ? "ఓటరు స్లిప్ WhatsApp లో పంపండి" : "Send voter slip on WhatsApp"}
+            </Text>
+          </Pressable>
 
           {saveError ? <Text style={st.saveError}>⚠️ {saveError}</Text> : null}
 
@@ -486,18 +515,12 @@ function Field({
 
 const fld = StyleSheet.create({
   wrap: { width: "47%" },
-  label: { fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11) },
+  label: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
   value: { fontSize: 14, fontWeight: "600", color: colors.text, fontFamily, lineHeight: lh(14), marginTop: 2 },
 });
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
   content: { padding: 16, paddingBottom: 48 },
 
   card: {
@@ -510,12 +533,17 @@ const st = StyleSheet.create({
     flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 12, marginTop: 14,
   },
 
+  slipBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 12,
+    borderWidth: 1.5, borderColor: colors.primary, borderRadius: radius.pill, paddingVertical: 12, paddingHorizontal: 16,
+  },
+  slipBtnText: { color: colors.primary, fontSize: 14, fontWeight: "700", fontFamily, lineHeight: lh(14) },
   saveError: { color: colors.danger, fontSize: 13, fontFamily, lineHeight: lh(13), marginTop: 12 },
 
   locRow: {
     marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border,
   },
-  locLabel: { fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11) },
+  locLabel: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
   locBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
     backgroundColor: colors.primary, borderRadius: radius.pill,
@@ -549,7 +577,7 @@ const st = StyleSheet.create({
     borderWidth: 2, borderRadius: radius.lg, backgroundColor: colors.card,
   },
   statusBtnTextTe: { fontSize: 15, fontWeight: "700", fontFamily, lineHeight: lh(15) },
-  statusBtnTextEn: { fontSize: 11, fontWeight: "600", fontFamily, lineHeight: lh(11), marginTop: 1 },
+  statusBtnTextEn: { fontSize: 12, fontWeight: "600", fontFamily, lineHeight: lh(12), marginTop: 1 },
 
   votedRow: {
     flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14,

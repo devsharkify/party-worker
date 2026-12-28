@@ -10,6 +10,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { SkeletonBlock } from "../../src/components/Skeleton";
@@ -26,7 +27,7 @@ export default function VoterStatsScreen() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const params = useLocalSearchParams<{ orgUnitId?: string; name?: string }>();
 
   // Local drill-down stack; bottom entry comes from route params (or scope root).
@@ -97,15 +98,7 @@ export default function VoterStatsScreen() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle} numberOfLines={1}>
-          {current.name ?? title}
-        </Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={current.name ?? title} />
 
       {loading ? (
         <View style={{ padding: 16 }}>
@@ -255,15 +248,6 @@ function MiniTable({ title, rows }: { title: string; rows: Array<{ label: string
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12,
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: {
-    flex: 1, textAlign: "center",
-    fontSize: 17, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(17),
-  },
 
   backCrumb: { flexDirection: "row", alignItems: "center", gap: 2, marginBottom: 12 },
   backCrumbText: { color: colors.primary, fontSize: 13, fontWeight: "600", fontFamily, lineHeight: lh(13) },
@@ -275,7 +259,7 @@ const st = StyleSheet.create({
   },
   statValue: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
   statLabel: {
-    fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11),
+    fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12),
     marginTop: 4, textAlign: "center",
   },
 

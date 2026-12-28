@@ -9,7 +9,8 @@ export class AppController {
 
   @Get("health")
   async health() {
-    const users = await this.prisma.user.count();
-    return { ok: true, users, ts: new Date().toISOString() };
+    // Public address: prove the database answers without saying how many members there are.
+    await this.prisma.$queryRaw`SELECT 1`;
+    return { ok: true, ts: new Date().toISOString() };
   }
 }

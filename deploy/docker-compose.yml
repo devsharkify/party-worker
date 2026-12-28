@@ -1,0 +1,69 @@
+# myTRS on one DigitalOcean server. Only the API is reachable, and only from the
+# server itself (127.0.0.1); Caddy puts HTTPS in front of it.
+name: partyworker
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: 20m, max-file: "5" }
+
+services:
+  api:
+    image: partyworker-api:latest
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://party:${POSTGRES_PASSWORD}@postgres:5432/party_worker?schema=public
+      REDIS_URL: redis://redis:6379
+      API_PORT: "4000"
+      STORAGE_LOCAL_DIR: .storage
+    ports: ["127.0.0.1:${HOST_PORT:-3601}:4000"]
+    volumes: ["media:/app/apps/api/.storage"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    # This server is shared: a problem here must not starve the other sites.
+    mem_limit: 1g
+    cpus: 2
+    logging: *logs
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: party
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: party_worker
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U party -d party_worker"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 1g
+    logging: *logs
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Job data must never be evicted; append-only keeps it through a restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 300m
+    logging: *logs
+
+volumes:
+  pgdata:
+  redisdata:
+  media:

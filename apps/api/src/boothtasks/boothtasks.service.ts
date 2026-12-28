@@ -1,7 +1,10 @@
-import { Injectable, ConflictException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
+import { Prisma } from "@prisma/client";
 import { PushService } from "../push/push.service";
+import { OrgService } from "../org/org.service";
+import type { AuthUser } from "../auth/auth.types";
 
 const TASK_COMPLETE_POINTS = 3;
 
@@ -11,20 +14,31 @@ export class BoothTasksService {
     private readonly prisma: PrismaService,
     private readonly scoring: ScoringService,
     private readonly push: PushService,
+    private readonly org: OrgService,
   ) {}
 
   async create(
     dto: { title: string; description?: string; assignedToId?: string; dueAt?: string },
-    createdById: string,
+    actor: AuthUser,
     orgUnitId: string,
   ) {
+    await this.org.assertManages(actor, orgUnitId);
+    if (dto.assignedToId) {
+      const [assignee, unitIds] = await Promise.all([
+        this.prisma.user.findUnique({ where: { id: dto.assignedToId }, select: { orgUnitId: true } }),
+        this.org.getDescendantIds(orgUnitId),
+      ]);
+      if (!assignee || !unitIds.includes(assignee.orgUnitId)) {
+        throw new BadRequestException("The assigned worker does not belong to this unit.");
+      }
+    }
     const task = await this.prisma.boothTask.create({
       data: {
         title: dto.title,
         description: dto.description ?? null,
         orgUnitId,
         assignedToId: dto.assignedToId ?? null,
-        createdById,
+        createdById: actor.id,
         dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
       },
     });
@@ -41,7 +55,8 @@ export class BoothTasksService {
     return task;
   }
 
-  async list(orgUnitId: string) {
+  async list(actor: AuthUser, orgUnitId: string) {
+    await this.org.assertManages(actor, orgUnitId);
     return this.prisma.boothTask.findMany({
       where: { orgUnitId },
       orderBy: { createdAt: "desc" },
@@ -53,10 +68,12 @@ export class BoothTasksService {
     });
   }
 
-  async myTasks(userId: string, orgUnitId: string) {
+  /** Tasks given to the worker by name, plus open tasks for the worker's own unit. */
+  async myTasks(userId: string) {
+    const orgUnitId = await this.org.unitOf(userId);
     const [tasks, completed] = await Promise.all([
       this.prisma.boothTask.findMany({
-        where: { orgUnitId, OR: [{ assignedToId: userId }, { assignedToId: null }] },
+        where: { OR: [{ assignedToId: userId }, { orgUnitId, assignedToId: null }] },
         orderBy: { createdAt: "desc" },
         take: 20,
       }),
@@ -69,18 +86,26 @@ export class BoothTasksService {
   async complete(taskId: string, userId: string, note?: string) {
     const task = await this.prisma.boothTask.findUnique({ where: { id: taskId } });
     if (!task) throw new NotFoundException("Task not found");
+    const isMine = task.assignedToId
+      ? task.assignedToId === userId
+      : task.orgUnitId === (await this.org.unitOf(userId));
+    if (!isMine) throw new ForbiddenException("This task is not assigned to you.");
 
     try {
       await this.prisma.boothTaskCompletion.create({ data: { taskId, userId, note: note ?? null } });
-    } catch {
-      throw new ConflictException("Already completed");
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        throw new ConflictException("Already completed");
+      }
+      throw e;
     }
 
     void this.scoring.award(userId, "task_complete" as any, TASK_COMPLETE_POINTS, { taskId }).catch(() => undefined);
     return { done: true };
   }
 
-  async report(orgUnitId: string) {
+  async report(actor: AuthUser, orgUnitId: string) {
+    await this.org.assertManages(actor, orgUnitId);
     const tasks = await this.prisma.boothTask.findMany({
       where: { orgUnitId },
       include: { _count: { select: { completions: true } }, assignedTo: { select: { name: true } } },

@@ -1,3 +1,4 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View, Dimensions } from "react-native";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -6,20 +7,20 @@ import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { Skeleton as MotiSkeleton } from "moti/skeleton";
-import type { FeedItem, MissionView } from "@pw/shared";
+import type { FeedItem, MissionView, UserPublic } from "@pw/shared";
 import { useApi } from "../../src/hooks";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { RemoteImage } from "../../src/components/RemoteImage";
 import { BannerShareModal } from "../../src/components/BannerShareModal";
 import { MissionBanner } from "../../src/components/MissionBanner";
-import { colors, fontFamily, lh, radius, shadow, shadowLg } from "../../src/theme";
+import { colors, fontFamily, lh, radius, shadowLg } from "../../src/theme";
 import { useIsOnline } from "../../src/lib/offline";
 
 const SCREEN_W = Math.min(Dimensions.get("window").width, 480);
-const GAP = 3;
-const COLS = 3;
-const TILE_SIZE = Math.floor((SCREEN_W - GAP * (COLS - 1)) / COLS);
+const EDGE = 16;
+const GAP = 12;
+const TILE_SIZE = Math.floor((SCREEN_W - EDGE * 2 - GAP) / 2);
 
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -27,121 +28,144 @@ function formatDuration(sec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function Tile({ item, onPress, onShare }: { item: FeedItem; onPress: () => void; onShare: () => void }) {
+function Tile({
+  item,
+  te,
+  onPress,
+  onShare,
+}: {
+  item: FeedItem;
+  te: boolean;
+  onPress: () => void;
+  onShare: () => void;
+}) {
   const isVideo = item.type === "video";
   const isPersonalized = !!(item.personalizedUrl || item.personalizedVideoUrl);
   const uri = item.personalizedUrl ?? item.thumbnailUrl ?? item.sourceUrl;
 
   return (
-    <Pressable
-      style={({ pressed }) => [st.tile, pressed && { opacity: 0.80 }]}
-      onPress={onPress}
-    >
-      <RemoteImage uri={uri} width={TILE_SIZE} height={TILE_SIZE} />
-
-      {/* Video play icon top-right */}
-      {isVideo && (
-        <View style={st.videoIcon} pointerEvents="none">
-          <Feather name="play" size={14} color="#fff" />
-        </View>
-      )}
-
-      {/* Duration bottom-right */}
-      {isVideo && item.videoDurationSec != null && (
-        <View style={st.duration} pointerEvents="none">
-          <Text style={st.durationText}>{formatDuration(item.videoDurationSec)}</Text>
-        </View>
-      )}
-
-      {/* Personalized tick top-left */}
-      {isPersonalized && (
-        <View style={st.personalizedDot} pointerEvents="none">
-          <Feather name="check" size={11} color="#fff" />
-        </View>
-      )}
-
-      {/* BREAKING badge — highest priority, shown over everything */}
-      {item.isBreaking && (
-        <View style={st.breakingBadge} pointerEvents="none">
-          <Text style={st.breakingBadgeText}>🚨 BREAKING</Text>
-        </View>
-      )}
-
-      {/* NEW badge top-left (when not personalized and not breaking) */}
-      {item.isNew && !isPersonalized && !item.isBreaking && (
-        <View style={st.newBadge} pointerEvents="none">
-          <Text style={st.newBadgeText}>NEW</Text>
-        </View>
-      )}
-
-      {/* Bottom scrim + title */}
-      <View style={st.scrim} pointerEvents="none">
-        <Text style={st.tileTitle} numberOfLines={2}>{item.title}</Text>
-      </View>
-
-      {/* Share button — bottom-right above scrim */}
+    <View style={st.tile}>
       <Pressable
-        style={({ pressed }) => [st.shareBtn, pressed && { opacity: 0.75 }]}
-        onPress={(e) => { e.stopPropagation?.(); onShare(); }}
-        hitSlop={4}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={item.title}
+        style={({ pressed }) => pressed && { opacity: 0.85 }}
       >
-        <Feather name="instagram" size={12} color="#fff" />
+        <RemoteImage uri={uri} width={TILE_SIZE} height={TILE_SIZE} radius={radius.lg} />
+        {item.isBreaking ? (
+          <View style={[st.badge, { backgroundColor: colors.danger }]}>
+            <Text style={[st.badgeText, { color: "#fff" }]}>{te ? "బ్రేకింగ్" : "Breaking"}</Text>
+          </View>
+        ) : isPersonalized ? (
+          <View style={[st.badge, { backgroundColor: colors.card }]}>
+            <Feather name="check" size={12} color={colors.success} />
+            <Text style={st.badgeText}>{te ? "మీ పేరుతో" : "Yours"}</Text>
+          </View>
+        ) : item.isNew ? (
+          <View style={[st.badge, { backgroundColor: colors.gold }]}>
+            <Text style={st.badgeText}>{te ? "కొత్తది" : "New"}</Text>
+          </View>
+        ) : null}
+        {isVideo ? (
+          <View style={st.duration}>
+            <Feather name="play" size={11} color="#fff" />
+            {item.videoDurationSec != null ? (
+              <Text style={st.durationText}>{formatDuration(item.videoDurationSec)}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </Pressable>
-    </Pressable>
+      <Text style={st.tileTitle} numberOfLines={2}>
+        {item.title}
+      </Text>
+      <Pressable
+        style={({ pressed }) => [st.shareBtn, pressed && { backgroundColor: colors.border }]}
+        onPress={onShare}
+        accessibilityRole="button"
+      >
+        <Feather name="share-2" size={15} color={colors.primary} />
+        <Text style={st.shareText}>{te ? "షేర్ చేయండి" : "Share"}</Text>
+      </Pressable>
+    </View>
   );
 }
 
 function SkeletonGrid() {
   return (
     <View style={st.grid}>
-      {[0, 1, 2, 3, 4, 5].map((i) => (
+      {[0, 1, 2, 3].map((i) => (
         <MotiSkeleton
           key={i}
-          colorMode="dark"
+          colorMode="light"
           width={TILE_SIZE}
           height={TILE_SIZE}
-          radius={4}
+          radius={radius.lg}
         />
       ))}
     </View>
   );
 }
 
-function DashboardHeader({ name, items, lang }: { name: string; items: number; lang: "te" | "en" }) {
-  return (
-    <View style={st.dashHeader}>
-      {/* Welcome row */}
-      <View style={st.welcomeRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={st.welcomeGreeting}>{lang === "te" ? "తిరిగి స్వాగతం" : "WELCOME BACK"}</Text>
-          <Text style={st.welcomeName} numberOfLines={1}>{name}</Text>
-        </View>
-      </View>
+const QUICK_ACTIONS = [
+  { icon: "user-plus", te: "ఓటరు నమోదు", en: "Add voter", href: "/voter-connect" },
+  { icon: "users", te: "నా ఓటర్లు", en: "My voters", href: "/panna" },
+  { icon: "message-square", te: "ఫిర్యాదు", en: "Grievance", href: "/(tabs)/grievances" },
+  { icon: "upload", te: "పంపండి", en: "Submit", href: "/submit-content" },
+] as const;
 
-      {/* Stats hero — deep navy with subtle navy gradient and gold accent line */}
+function HomeHeader({ user, te }: { user: UserPublic | null; te: boolean }) {
+  const router = useRouter();
+  return (
+    <View style={st.home}>
       <LinearGradient
         colors={[colors.primary, colors.primaryDark]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={st.statsCard}
+        style={st.hero}
       >
-        <View style={st.statsGoldLine} />
-        <View style={st.statsItem}>
-          <Text style={st.statsValue}>{items}</Text>
-          <Text style={st.statsLabel}>{lang === "te" ? "పోస్టర్లు" : items === 1 ? "CREATIVE" : "CREATIVES"}</Text>
-        </View>
-        <View style={st.statsDivider} />
-        <View style={st.statsItem}>
-          <Feather name="share-2" size={18} color={colors.gold} />
-          <Text style={[st.statsLabel, { marginTop: 6 }]}>{lang === "te" ? "షేర్ చేయడానికి సిద్ధం" : "READY TO SHARE"}</Text>
+        <Text style={st.heroHello} numberOfLines={1}>
+          {te ? "నమస్కారం" : "Welcome"}, {user?.name?.split(" ")[0] ?? ""}
+        </Text>
+        <View style={st.heroRow}>
+          <Text style={st.heroPoints}>{(user?.weeklyLeaguePoints ?? 0).toLocaleString("en-IN")}</Text>
+          <Text style={st.heroPointsLabel}>{te ? "ఈ వారం\nపాయింట్లు" : "points\nthis week"}</Text>
+          <Pressable
+            onPress={() => router.push("/(tabs)/leaderboard")}
+            accessibilityRole="button"
+            style={({ pressed }) => [st.heroBtn, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={st.heroBtnText}>{te ? "నా ర్యాంక్" : "My rank"}</Text>
+            <Feather name="arrow-right" size={15} color={colors.primaryDark} />
+          </Pressable>
         </View>
       </LinearGradient>
 
-      {/* Section label */}
-      <View style={st.sectionLabelRow}>
-        <View style={st.sectionAccent} />
-        <Text style={st.sectionLabel}>{lang === "te" ? "ప్రచార పోస్టర్లు" : "Campaign Creatives"}</Text>
+      <View style={st.actions}>
+        {QUICK_ACTIONS.map((a) => (
+          <Pressable
+            key={a.href}
+            onPress={() => router.push(a.href)}
+            accessibilityRole="button"
+            style={({ pressed }) => [st.action, pressed && { opacity: 0.7 }]}
+          >
+            <View style={st.actionIcon}>
+              <Feather name={a.icon} size={21} color={colors.primary} />
+            </View>
+            <Text style={st.actionText} numberOfLines={2}>
+              {te ? a.te : a.en}
+            </Text>
+          </Pressable>
+        ))}
       </View>
+    </View>
+  );
+}
+
+function PostersTitle({ count, te }: { count: number; te: boolean }) {
+  return (
+    <View style={st.sectionRow}>
+      <Text style={st.sectionTitle}>{te ? "ప్రచార పోస్టర్లు" : "Campaign posters"}</Text>
+      {count > 0 ? <Text style={st.sectionCount}>{count}</Text> : null}
     </View>
   );
 }
@@ -151,20 +175,21 @@ function DashboardHeader({ name, items, lang }: { name: string; items: number; l
 // ---------------------------------------------------------------------------
 
 export default function Feed() {
+  const tabSpace = useTabBarSpace();
   const { t, i18n } = useTranslation();
   const lang = i18n.language as "te" | "en";
   const router = useRouter();
-  const { user, api } = useAuth();
+  const { user } = useAuth();
   const { data, loading, refreshing, error, reload, refresh } = useApi<FeedItem[]>("/feed");
-  const { data: missions, reload: reloadMissions } = useApi<MissionView[]>("/missions");
+  const { data: missions } = useApi<MissionView[]>("/missions");
   const { data: crisisAlerts } = useApi<{ id: string; title: string; message: string }[]>("/crisis/active");
   const isOnline = useIsOnline();
 
-  const firstName = user?.name?.split(" ")[0] ?? "Worker";
+  const te = lang === "te";
   const [shareItem, setShareItem] = useState<FeedItem | null>(null);
 
   // Videos must go through the share screen, which burns the banner into the MP4
-  // on-device (compositeVideoWithBanner). BannerShareModal only makes a still
+  // on-device (compositeVideoWithDesign). BannerShareModal only makes a still
   // image, so a video shared from it would have no moving banner.
   const shareTile = (item: FeedItem) => {
     if (item.type === "video") {
@@ -187,7 +212,8 @@ export default function Feed() {
   if (loading && !data) {
     return (
       <View style={st.fill}>
-        <DashboardHeader name={firstName} items={0} lang={lang} />
+        <HomeHeader user={user} te={te} />
+        <PostersTitle count={0} te={te} />
         <SkeletonGrid />
       </View>
     );
@@ -198,7 +224,7 @@ export default function Feed() {
       <View style={st.fill}>
         <StateView
           tone="error"
-          title="Couldn't load feed"
+          title={te ? "పోస్టర్లు లోడ్ కాలేదు" : "Couldn't load posters"}
           message={error}
           retryLabel={t("common.retry")}
           onRetry={reload}
@@ -207,12 +233,10 @@ export default function Feed() {
     );
   }
 
-  // Build rows of 3 for FlatList
   const items = data ?? [];
-  type Row = [FeedItem, FeedItem | null, FeedItem | null];
-  const rows: Row[] = [];
-  for (let i = 0; i < items.length; i += 3) {
-    rows.push([items[i], items[i + 1] ?? null, items[i + 2] ?? null]);
+  const rows: [FeedItem, FeedItem | null][] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push([items[i], items[i + 1] ?? null]);
   }
 
   const bannerUser = user ? {
@@ -232,7 +256,7 @@ export default function Feed() {
     <View style={st.fill}>
       {(crisisAlerts ?? []).map((alert) => (
         <View key={alert.id} style={st.crisisBanner}>
-          <Text style={st.crisisIcon}>🚨</Text>
+          <Feather name="alert-triangle" size={18} color="#fff" />
           <View style={{ flex: 1 }}>
             <Text style={st.crisisTitle} numberOfLines={1}>{alert.title}</Text>
             <Text style={st.crisisMsg} numberOfLines={2}>{alert.message}</Text>
@@ -241,13 +265,13 @@ export default function Feed() {
       ))}
       {!isOnline && (
         <View style={st.offlineBanner}>
-          <Feather name="wifi-off" size={13} color="#92400e" />
-          <Text style={st.offlineBannerText}>{lang === "te" ? "ఆఫ్‌లైన్ — సేవ్ చేసిన కంటెంట్" : "Offline — Cached content"}</Text>
+          <Feather name="wifi-off" size={13} color={colors.goldDark} />
+          <Text style={st.offlineBannerText}>{lang === "te" ? "ఆఫ్‌లైన్ — ఇంటర్నెట్ లేదు" : "Offline — no internet connection"}</Text>
         </View>
       )}
       <FlatList
         style={st.list}
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={[st.listContent, { paddingBottom: tabSpace }]}
         data={rows}
         keyExtractor={(_, i) => String(i)}
         showsVerticalScrollIndicator={false}
@@ -261,36 +285,9 @@ export default function Feed() {
         }
         ListHeaderComponent={
           <>
-            <DashboardHeader name={firstName} items={items.length} lang={lang} />
-            {missions && missions.length > 0 ? (
-              <MissionBanner
-                missions={missions}
-                onComplete={async (missionId) => {
-                  try {
-                    await api<{ pointsAwarded: number }>(`/missions/${missionId}/complete`, {
-                      method: "POST",
-                    });
-                    reloadMissions();
-                  } catch {
-                    // Non-fatal
-                  }
-                }}
-              />
-            ) : null}
-            {/* Voter Connect quick action */}
-            <Pressable
-              onPress={() => router.push("/voter-connect")}
-              style={({ pressed }) => [st.voterConnectCard, pressed && { opacity: 0.8 }]}
-            >
-              <View style={st.voterConnectIcon}>
-                <Feather name="user-plus" size={15} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={st.voterConnectTitle}>{lang === "te" ? "ఓటరు నమోదు" : "Voter Connect"}</Text>
-                <Text style={st.voterConnectSub}>{lang === "te" ? "ఓటర్లను నమోదు చేయండి · +5 పాయింట్లు" : "Register a voter · +5 pts"}</Text>
-              </View>
-              <Feather name="chevron-right" size={18} color={colors.textMuted} />
-            </Pressable>
+            <HomeHeader user={user} te={te} />
+            {missions && missions.length > 0 ? <MissionBanner missions={missions} /> : null}
+            <PostersTitle count={items.length} te={te} />
           </>
         }
         ListEmptyComponent={
@@ -300,15 +297,10 @@ export default function Feed() {
             <Text style={st.emptySub}>{t("feed.empty")}</Text>
           </View>
         }
-        renderItem={({ item: [a, b, c] }) => (
+        renderItem={({ item: [a, b] }) => (
           <View style={st.row}>
-            <Tile item={a} onPress={() => openTile(a)} onShare={() => shareTile(a)} />
-            {b ? (
-              <Tile item={b} onPress={() => openTile(b)} onShare={() => shareTile(b)} />
-            ) : <View style={st.tilePlaceholder} />}
-            {c ? (
-              <Tile item={c} onPress={() => openTile(c)} onShare={() => shareTile(c)} />
-            ) : <View style={st.tilePlaceholder} />}
+            <Tile item={a} te={te} onPress={() => openTile(a)} onShare={() => shareTile(a)} />
+            {b ? <Tile item={b} te={te} onPress={() => openTile(b)} onShare={() => shareTile(b)} /> : null}
           </View>
         )}
       />
@@ -327,232 +319,120 @@ export default function Feed() {
 }
 
 const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.primaryDark },
-  list: { flex: 1, backgroundColor: colors.primaryDark },
+  fill: { flex: 1, backgroundColor: colors.bg },
+  list: { flex: 1 },
+  // Same width as the tiles on a tablet or computer.
+  listContent: { flexGrow: 1, width: "100%", maxWidth: 480, alignSelf: "center", paddingBottom: 24 },
   offlineBanner: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
     backgroundColor: colors.goldSoft,
-    paddingVertical: 7,
+    paddingVertical: 8,
     paddingHorizontal: 14,
   },
-  offlineBannerText: { fontSize: 13, fontWeight: "600", color: colors.goldDark, fontFamily, lineHeight: lh(13) },
-  crisisBanner: { flexDirection: "row", alignItems: "flex-start", gap: 10, backgroundColor: "#7f1d1d", paddingHorizontal: 14, paddingVertical: 10 },
-  crisisIcon: { fontSize: 18 },
-  crisisTitle: { fontSize: 13, fontWeight: "900", color: "#fca5a5", fontFamily, lineHeight: lh(13) },
-  crisisMsg: { fontSize: 12, color: "#fecaca", fontFamily, lineHeight: lh(12), marginTop: 2 },
-  voterConnectCard: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, marginBottom: 10, backgroundColor: colors.card, borderRadius: radius.lg, paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border },
-  voterConnectIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.primary + "22", alignItems: "center", justifyContent: "center" },
-  voterConnectTitle: { fontSize: 13, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(13) },
-  voterConnectSub: { fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11), marginTop: 1 },
+  offlineBannerText: { fontSize: 14, fontWeight: "600", color: colors.goldDark, fontFamily, lineHeight: lh(14) },
+  crisisBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#A51B1B",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  crisisTitle: { fontSize: 15, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(15) },
+  crisisMsg: { fontSize: 13, color: "#FFE1E1", fontFamily, lineHeight: lh(13) },
 
-  // Dashboard header — deep navy with gold accent line
-  dashHeader: {
-    backgroundColor: colors.primaryDark,
-    paddingHorizontal: 18,
-    paddingTop: 22,
-    paddingBottom: 18,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.gold,
-  },
-  welcomeRow: {
+  home: { paddingHorizontal: EDGE, paddingTop: 6, gap: 18 },
+  hero: { borderRadius: radius.xl, paddingHorizontal: SCREEN_W < 360 ? 16 : 22, paddingTop: 18, paddingBottom: 20, ...shadowLg },
+  heroHello: { fontSize: 16, fontWeight: "500", color: colors.textMutedOnDark, fontFamily, lineHeight: lh(16) },
+  heroRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  heroPoints: { fontSize: SCREEN_W < 360 ? 42 : 56, fontWeight: "700", color: "#fff", letterSpacing: -1.5, fontFamily, lineHeight: 68 },
+  heroPointsLabel: { flex: 1, fontSize: 14, color: colors.textMutedOnDark, fontFamily, lineHeight: 19 },
+  heroBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    marginBottom: 18,
-  },
-  welcomeGreeting: {
-    fontSize: 10,
-    color: colors.gold,
-    fontWeight: "700",
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-    marginBottom: 4,
-    fontFamily,
-    lineHeight: lh(10),
-  },
-  welcomeName: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: "#fff",
-    letterSpacing: -0.4,
-    fontFamily,
-    lineHeight: lh(24),
-  },
-  statsCard: {
-    borderRadius: radius.lg,
-    paddingVertical: 18,
-    paddingHorizontal: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: "rgba(232,168,32,0.25)",
-    position: "relative",
-    overflow: "hidden",
-  },
-  statsGoldLine: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3,
-    backgroundColor: colors.gold,
-  },
-  statsItem: {
-    flex: 1,
-    alignItems: "center",
-  },
-  statsValue: {
-    color: colors.gold,
-    fontSize: 32,
-    fontWeight: "900",
-    fontFamily,
-    lineHeight: lh(32),
-    letterSpacing: -0.5,
-  },
-  statsLabel: {
-    color: "rgba(255,255,255,0.65)",
-    fontSize: 10,
-    fontWeight: "700",
-    marginTop: 6,
-    letterSpacing: 1.2,
-    fontFamily,
-    lineHeight: lh(10),
-  },
-  statsDivider: {
-    width: 1,
+    gap: 6,
     height: 44,
-    backgroundColor: "rgba(232,168,32,0.25)",
-  },
-  sectionLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  sectionAccent: {
-    width: 3,
-    height: 14,
+    paddingHorizontal: SCREEN_W < 360 ? 12 : 16,
+    borderRadius: 22,
     backgroundColor: colors.gold,
-    borderRadius: 2,
   },
-  sectionLabel: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    letterSpacing: 1.0,
-    textTransform: "uppercase",
-    fontFamily,
-    lineHeight: lh(13),
-  },
+  heroBtnText: { fontSize: 15, fontWeight: "700", color: colors.primaryDark, fontFamily, lineHeight: lh(15) },
 
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP, padding: GAP },
-  row: { flexDirection: "row", gap: GAP, marginBottom: GAP },
-
-  tile: {
-    width: TILE_SIZE,
-    height: TILE_SIZE,
-    backgroundColor: "#1c1c1c",
-    overflow: "hidden",
-    position: "relative",
-  },
-  tilePlaceholder: {
-    width: TILE_SIZE,
-    height: TILE_SIZE,
-    backgroundColor: "transparent",
-  },
-
-  // Video indicator top-right
-  videoIcon: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    borderRadius: 12,
-    width: 24,
-    height: 24,
+  actions: { flexDirection: "row", gap: 8 },
+  action: { flex: 1, alignItems: "center", gap: 6 },
+  actionIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
+  actionText: { fontSize: 13, fontWeight: "600", color: colors.text, textAlign: "center", fontFamily, lineHeight: lh(13) },
 
-  // Duration bottom-right
+  sectionRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    paddingHorizontal: EDGE,
+    marginTop: 26,
+    marginBottom: 12,
+  },
+  sectionTitle: { fontSize: 20, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(20) },
+  sectionCount: { fontSize: 16, fontWeight: "600", color: colors.textMuted, fontFamily, lineHeight: lh(16) },
+
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP, paddingHorizontal: EDGE },
+  row: { flexDirection: "row", gap: GAP, paddingHorizontal: EDGE, marginBottom: 20 },
+  tile: { width: TILE_SIZE, gap: 8 },
+  tileTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: colors.text,
+    fontFamily,
+    lineHeight: lh(15),
+    minHeight: lh(15),
+    flexGrow: 1,
+  },
+  badge: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  badgeText: { fontSize: 12, fontWeight: "700", color: colors.primaryDark, fontFamily, lineHeight: lh(12) },
   duration: {
     position: "absolute",
-    bottom: 38,
-    right: 6,
-    backgroundColor: "rgba(0,0,0,0.65)",
-    borderRadius: 3,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-  },
-  durationText: { color: "#fff", fontSize: 11, fontWeight: "700", fontFamily, lineHeight: lh(11) },
-
-  // Personalized tick top-left
-  personalizedDot: {
-    position: "absolute",
-    top: 8,
-    left: 8,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: colors.gold,
+    bottom: 10,
+    right: 10,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 4,
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    backgroundColor: "rgba(10,21,53,0.78)",
   },
-
-  // BREAKING badge — red pill, always top-left
-  breakingBadge: {
-    position: "absolute",
-    top: 6,
-    left: 6,
-    backgroundColor: colors.danger,
-    borderRadius: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  breakingBadgeText: { color: "#fff", fontSize: 8, fontWeight: "900", letterSpacing: 0.5, fontFamily, lineHeight: lh(8) },
-
-  // NEW badge top-left — gold pill with navy text for premium feel
-  newBadge: {
-    position: "absolute",
-    top: 8,
-    left: 8,
-    backgroundColor: colors.gold,
-    borderRadius: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-  },
-  newBadgeText: { color: colors.primaryDark, fontSize: 9, fontWeight: "900", letterSpacing: 0.8, fontFamily, lineHeight: lh(9) },
-
-  // Bottom scrim + title
-  scrim: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    paddingTop: 20,
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  tileTitle: { color: "#fff", fontSize: 11, fontWeight: "700", lineHeight: 14, fontFamily },
-
-  // Share (Instagram) button — bottom-right corner of tile, gold accent
+  durationText: { color: "#fff", fontSize: 12, fontWeight: "600", fontFamily, lineHeight: lh(12) },
   shareBtn: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.gold,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: "rgba(15,31,78,0.9)",
+    gap: 7,
+    height: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
   },
+  shareText: { fontSize: 15, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(15) },
 
   // Empty state
   emptyWrap: {
@@ -561,6 +441,6 @@ const st = StyleSheet.create({
     paddingHorizontal: 24,
     gap: 12,
   },
-  emptyTitle: { fontSize: 18, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(18) },
-  emptySub: { fontSize: 14, color: "#64748b", textAlign: "center", lineHeight: 20, fontFamily },
+  emptyTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
+  emptySub: { fontSize: 14, color: colors.textMuted, textAlign: "center", lineHeight: 20, fontFamily },
 });

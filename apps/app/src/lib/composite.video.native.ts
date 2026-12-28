@@ -4,32 +4,23 @@
 // undefined on device.
 import { FFmpegKit, ReturnCode } from "ffmpeg-kit-react-native";
 import * as FileSystem from "expo-file-system/legacy";
-
-export type { VideoCompositeInput } from "./composite.video.web";
-
-// Legacy per-frame personalization (used by personalize/[id].tsx). Native has
-// no canvas/MediaRecorder, so the personalize flow falls back to a thumbnail.
-export async function captureVideoComposite(): Promise<string | null> {
-  return null;
-}
+import { videoDesignFilter, type TemplateShape } from "@pw/shared";
 
 /**
- * On-device banner burn-in. Downloads the source reel, overlays the worker
- * banner PNG at `bottomRatio` up from the bottom, re-encodes to H.264 so
- * WhatsApp / Instagram accept it, and returns the local MP4 path.
- *
- * scale2ref scales the banner to the actual video width (works for 720/1080/
- * 1440 reels). `-loop 1` keeps the still banner for the whole clip (without it
- * overlay+shortest collapses output to a single 0.03s frame). Audio is mapped
- * optionally so silent reels still composite.
+ * Lays the worker's design (a see-through picture the size of the whole frame) over
+ * HQ's clip, on the phone, and returns the finished MP4's path. H.264 so WhatsApp and
+ * Instagram accept it. `-loop 1` keeps the design for the whole clip (without it the
+ * output collapses to one frame). Sound is optional, so silent clips work too.
  */
-export async function compositeVideoWithBanner(
+export async function compositeVideoWithDesign(
   videoUrl: string,
-  bannerPngUri: string,
+  overlayPngUri: string,
   cacheKey: string,
-  bottomRatio = 0.15,
-  maxDurationSec?: number,
+  template: TemplateShape,
+  /** a filled picture in the shape of the design's window, when it has one */
+  windowPngUri?: string,
 ): Promise<string> {
+  const filter = videoDesignFilter(template);
   const videoPath = `${FileSystem.cacheDirectory}cv_in_${cacheKey}.mp4`;
   const outPath = `${FileSystem.cacheDirectory}cv_out_${cacheKey}.mp4`;
 
@@ -43,19 +34,15 @@ export async function compositeVideoWithBanner(
     throw new Error(`Video download failed (HTTP ${dl.status}).`);
   }
 
-  const bannerPath = bannerPngUri.replace(/^file:\/\//, "");
+  const overlayPath = overlayPngUri.replace(/^file:\/\//, "");
   const videoLocalPath = videoPath.replace(/^file:\/\//, "");
   const outLocalPath = outPath.replace(/^file:\/\//, "");
 
-  const yExpr = `H*${(1 - bottomRatio).toFixed(4)}-h`;
-  const filter =
-    `[1:v][0:v]scale2ref=w=iw:h=ow/mdar[bnr][vid];` +
-    `[vid][bnr]overlay=0:${yExpr}:shortest=1[outv]`;
   const cmd = [
     `-i "${videoLocalPath}"`,
-    `-loop 1 -i "${bannerPath}"`,
+    `-loop 1 -i "${overlayPath}"`,
+    ...(windowPngUri ? [`-loop 1 -i "${windowPngUri.replace(/^file:\/\//, "")}"`] : []),
     `-filter_complex "${filter}"`,
-    ...(maxDurationSec ? [`-t ${maxDurationSec}`] : []),
     `-map "[outv]"`,
     `-map 0:a:0?`,
     // The 16KB ffmpeg-kit fork is built --enable-libopenh264 (NOT libx264 —

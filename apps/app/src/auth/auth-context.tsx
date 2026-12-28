@@ -12,6 +12,8 @@ import { API_URL, isWeb } from "../config";
 import { tokenStore } from "./token-store";
 import { CONSTITUENCY_NAMES } from "../data/telangana";
 import { clearOnboarded } from "../lib/onboarding";
+import { ApiError } from "../lib/api-error";
+import { clearLocalCache, rememberedUser, rememberUser } from "../lib/local-cache";
 
 
 // ---------------------------------------------------------------------------
@@ -19,6 +21,9 @@ import { clearOnboarded } from "../lib/onboarding";
 interface AuthContextValue {
   user: UserPublic | null;
   loading: boolean;
+  /** Session restore failed for a non-auth reason (offline, server down). */
+  restoreFailed: boolean;
+  retryRestore: () => void;
   requestOtp: (phone: string) => Promise<{ sent: boolean; devHint?: string }>;
   login: (phone: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -71,6 +76,10 @@ async function captureLocationForUser(
 async function parseError(res: Response): Promise<string> {
   try {
     const body = await res.json();
+    const issue = body?.issues?.[0];
+    if (body?.message === "Validation failed" && issue?.message) {
+      return issue.path ? `${issue.path}: ${issue.message}` : issue.message;
+    }
     const m = body?.message ?? body?.error;
     return Array.isArray(m) ? m.join(", ") : (m ?? `Request failed (${res.status})`);
   } catch {
@@ -81,6 +90,7 @@ async function parseError(res: Response): Promise<string> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserPublic | null>(null);
   const [loading, setLoading] = useState(true);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const accessRef = useRef<string | null>(null);
   // Single-flight guard: refresh tokens ROTATE, so concurrent 401s must share
   // one refresh call — parallel refreshes trip reuse-detection and fail.
@@ -103,16 +113,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  /** Forget the session on this device (explicit logout or a rejected refresh). */
+  const clearSession = useCallback(async () => {
+    await tokenStore.setRefresh(null).catch(() => undefined);
+    await clearOnboarded().catch(() => undefined);
+    await clearLocalCache().catch(() => undefined);
+    // Drop anything the service worker cached for this account.
+    if (isWeb && typeof caches !== "undefined") {
+      await caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => undefined);
+    }
+    accessRef.current = null;
+    setUser(null);
+  }, []);
+
+  // Resolves null only when there is no valid session. Network and server
+  // failures throw, so a worker in a dead zone is never signed out.
   const doRefresh = useCallback((): Promise<string | null> => {
     if (refreshInFlight.current) return refreshInFlight.current;
     const run = (async (): Promise<string | null> => {
       try {
         const refreshToken = await tokenStore.getRefresh();
+        if (!isWeb && !refreshToken) return null;
         const res = await rawFetch("/auth/refresh", {
           method: "POST",
           body: JSON.stringify(isWeb ? {} : { refreshToken }),
         });
-        if (!res.ok) return null;
+        if (res.status === 401 || res.status === 403) {
+          await clearSession();
+          return null;
+        }
+        if (!res.ok) throw new ApiError(await parseError(res), res.status);
         const data = (await res.json()) as AuthResult;
         accessRef.current = data.accessToken;
         if (!isWeb && data.refreshToken) await tokenStore.setRefresh(data.refreshToken);
@@ -124,7 +157,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
     refreshInFlight.current = run;
     return run;
-  }, [rawFetch]);
+  }, [rawFetch, clearSession]);
+
+  // `loading` stays true while the restore has failed, so no screen treats the
+  // worker as signed out and redirects to login.
+  const retryRestore = useCallback(() => {
+    setRestoreFailed(false);
+    doRefresh()
+      .then(() => setLoading(false))
+      .catch(async () => {
+        // No signal: open with the last known profile. The server still checks
+        // the session on the first request that gets through.
+        const known = await rememberedUser();
+        if (!known) {
+          setRestoreFailed(true);
+          return;
+        }
+        setUser((current) => current ?? known);
+        setLoading(false);
+      });
+  }, [doRefresh]);
 
   const api = useCallback(
     async <T,>(path: string, opts: RequestInit = {}): Promise<T> => {
@@ -133,7 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const token = await doRefresh();
         if (token) res = await rawFetch(path, opts, token);
       }
-      if (!res.ok) throw new Error(await parseError(res));
+      if (!res.ok) throw new ApiError(await parseError(res), res.status);
       if (res.status === 204) return undefined as T;
       return (await res.json()) as T;
     },
@@ -145,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify({ phone }),
     });
-    if (!res.ok) throw new Error(await parseError(res));
+    if (!res.ok) throw new ApiError(await parseError(res), res.status);
     return res.json();
   }, [rawFetch]);
 
@@ -154,11 +206,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify({ phone, code, client: isWeb ? "web" : "native" }),
     });
-    if (!res.ok) throw new Error(await parseError(res));
+    if (!res.ok) throw new ApiError(await parseError(res), res.status);
     const data = (await res.json()) as AuthResult;
     accessRef.current = data.accessToken;
     if (!isWeb && data.refreshToken) await tokenStore.setRefresh(data.refreshToken);
     setUser(data.user);
+    setRestoreFailed(false);
+    setLoading(false);
 
     // Silently capture GPS on native if constituency not yet set
     if (Platform.OS !== "web" && !data.user.constituency) {
@@ -172,19 +226,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify(isWeb ? {} : { refreshToken }),
     }).catch(() => undefined);
-    await tokenStore.setRefresh(null);
-    await clearOnboarded().catch(() => undefined);
-    accessRef.current = null;
-    setUser(null);
-  }, [rawFetch]);
+    await clearSession();
+  }, [rawFetch, clearSession]);
 
   const refreshUser = useCallback(async () => {
     setUser(await api<UserPublic>("/users/me"));
   }, [api]);
 
   useEffect(() => {
-    void doRefresh().finally(() => setLoading(false));
-  }, [doRefresh]);
+    retryRestore();
+  }, [retryRestore]);
+
+  useEffect(() => {
+    if (user) void rememberUser(user);
+  }, [user]);
 
   // Register Expo push token whenever the user logs in (native only)
   useEffect(() => {
@@ -222,7 +277,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, requestOtp, login, logout, refreshUser, setUser, api }}
+      value={{
+        user,
+        loading,
+        restoreFailed,
+        retryRestore,
+        requestOtp,
+        login,
+        logout,
+        refreshUser,
+        setUser,
+        api,
+      }}
     >
       {children}
     </AuthContext.Provider>

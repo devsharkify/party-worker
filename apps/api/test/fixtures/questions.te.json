@@ -1,0 +1,1376 @@
+[
+ {
+  "q": "30 నుండి 40 సంవత్సరాల మధ్య మహిళలు ఎంత మంది",
+  "expect": {
+   "intent": "count",
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "te"
+ },
+ {
+  "q": "దమ్మాయిగూడలో ఎంత మంది ఓటర్లు",
+  "expect": {
+   "intent": "count",
+   "area": "dammaiguda"
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "60 ఏళ్ళు పైబడిన పురుషులు",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "షేక్ అనే పేరు ఉన్నవారు",
+  "expect": {
+   "nameWords": [
+    "shaik",
+    "shaikh",
+    "sheikh",
+    "shek"
+   ]
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "బూత్ 12 లో ఎంత మంది",
+  "expect": {
+   "intent": "count",
+   "partNo": 12
+  },
+  "tag": "te"
+ },
+ {
+  "q": "అతి పెద్ద వయసు వారు",
+  "expect": {
+   "intent": "oldest"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "అతి చిన్న వయసు వారు",
+  "expect": {
+   "intent": "youngest"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "సగటు వయసు ఎంత",
+  "expect": {
+   "intent": "avgAge"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఆడవాళ్ళు ఎంత మంది",
+  "expect": {
+   "intent": "count",
+   "gender": "F"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మగవాళ్ళు ఎంతమంది",
+  "expect": {
+   "intent": "count",
+   "gender": "M"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "స్త్రీలు ఎన్ని",
+  "expect": {
+   "intent": "count",
+   "gender": "F"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మహిళా ఓటర్లు ఎంత మంది",
+  "expect": {
+   "gender": "F",
+   "intent": "count"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "పురుష ఓటర్ల సంఖ్య",
+  "expect": {
+   "gender": "M",
+   "intent": "count"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మహిళా ఓటర్ల జాబితా చూపించు",
+  "expect": {
+   "gender": "F",
+   "intent": "list"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "40 సంవత్సరాల కంటే ఎక్కువ వయసు ఉన్న మగవారు",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    40,
+    41
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "25 కంటే తక్కువ వయసు ఉన్నవారు ఎంత మంది",
+  "expect": {
+   "ageMax": [
+    24,
+    25
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "18 నుండి 25 మధ్య వయసు వారు",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 25
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ముప్పై నుండి నలభై మధ్య మహిళలు",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "te-numword"
+ },
+ {
+  "q": "అరవై ఏళ్ళు పైన పురుషులు ఎంత మంది",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "te-numword"
+ },
+ {
+  "q": "యువత ఎంత మంది",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 35
+  },
+  "tag": "te"
+ },
+ {
+  "q": "వృద్ధులు ఎంత మంది",
+  "expect": {
+   "ageMin": 60
+  },
+  "tag": "te"
+ },
+ {
+  "q": "సీనియర్ సిటిజన్లు ఎంత మంది",
+  "expect": {
+   "ageMin": 60
+  },
+  "tag": "te"
+ },
+ {
+  "q": "బూత్ వారీగా మహిళలు ఎంత మంది",
+  "expect": {
+   "gender": "F",
+   "groupBy": "booth"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "వయసు వారీగా ఓటర్లు",
+  "expect": {
+   "groupBy": "ageBand"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఆడ మగ వారీగా లెక్క",
+  "expect": {
+   "groupBy": "gender"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మహిళలు మగవాళ్ళు ఎంత మంది",
+  "expect": {
+   "gender": null,
+   "groupBy": "gender"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "౩౦ నుండి ౪౦ మధ్య మహిళలు",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "te-digits"
+ },
+ {
+  "q": "బూత్ ౧౨ లో ఎంత మంది",
+  "expect": {
+   "partNo": 12
+  },
+  "tag": "te-digits"
+ },
+ {
+  "q": "బూత్ నంబర్ 7 లో మహిళలు",
+  "expect": {
+   "partNo": 7,
+   "gender": "F"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "పార్ట్ 45 లో మగవాళ్ళు ఎంతమంది",
+  "expect": {
+   "partNo": 45,
+   "gender": "M"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఇంటి నంబర్ 8-1-2 లో ఎవరు ఉన్నారు",
+  "expect": {
+   "houseNo": "8-1-2"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఇంటి నెంబర్ 5 లో ఎంత మంది",
+  "expect": {
+   "houseNo": "5"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "వయసు 40 ఉన్నవారు",
+  "expect": {
+   "ageMin": 40,
+   "ageMax": 40
+  },
+  "tag": "te"
+ },
+ {
+  "q": "40 ఏళ్ళు ఉన్న మహిళలు",
+  "expect": {
+   "gender": "F",
+   "ageMin": 40,
+   "ageMax": 40
+  },
+  "tag": "te"
+ },
+ {
+  "q": "40 సంవత్సరాలు ఉన్న వారు",
+  "expect": {
+   "ageMin": 40,
+   "ageMax": 40
+  },
+  "tag": "te"
+ },
+ {
+  "q": "35 ఏళ్ల వయసు ఉన్న ఆడవాళ్ళు",
+  "expect": {
+   "gender": "F",
+   "ageMin": 35,
+   "ageMax": 35
+  },
+  "tag": "te"
+ },
+ {
+  "q": "పద్దెనిమిది ఏళ్ళు ఉన్నవారు ఎంత మంది",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 18
+  },
+  "tag": "te-numword"
+ },
+ {
+  "q": "డెబ్బై ఏళ్ళు పైబడిన వారు",
+  "expect": {
+   "ageMin": [
+    70,
+    71
+   ]
+  },
+  "tag": "te-numword"
+ },
+ {
+  "q": "యాభై నుంచి అరవై వరకు పురుషులు",
+  "expect": {
+   "gender": "M",
+   "ageMin": 50,
+   "ageMax": 60
+  },
+  "tag": "te-numword"
+ },
+ {
+  "q": "30 నుంచి 45 వరకు",
+  "expect": {
+   "ageMin": 30,
+   "ageMax": 45
+  },
+  "tag": "te"
+ },
+ {
+  "q": "30 నుండి 40 వరకు వయసు ఉన్న ఆడవారు ఎంత మంది",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "te"
+ },
+ {
+  "q": "రెడ్డి అనే పేరు ఉన్నవారు ఎంత మంది",
+  "expect": {
+   "nameWords": [
+    "reddy",
+    "reddi"
+   ]
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "ఖాన్ పేరు గల వారు",
+  "expect": {
+   "nameWords": [
+    "khan"
+   ]
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "షేక్ తో మొదలయ్యే పేర్లు",
+  "expect": {
+   "nameWords": [
+    "shaik",
+    "shaikh",
+    "sheikh",
+    "shek"
+   ]
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "శ్రీనివాస్ అనే పేరు",
+  "expect": {
+   "nameWords": [
+    "srinivas",
+    "sreenivas"
+   ]
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "సికింద్రాబాద్ లో ఎంత మంది మహిళలు",
+  "expect": {
+   "gender": "F",
+   "area": "secunderabad"
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "కూకట్పల్లి లో 60 ఏళ్ళు పైన",
+  "expect": {
+   "area": "kukatpally",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "టోలిచౌకి బూత్ లో ఆడవాళ్ళు",
+  "expect": {
+   "gender": "F",
+   "area": "tolichowki"
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "జూబ్లీ హిల్స్ లో పురుషులు ఎంత మంది",
+  "expect": {
+   "gender": "M",
+   "area": "jubilee"
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "నాచారం లో యువత ఎంత మంది",
+  "expect": {
+   "area": "nacharam",
+   "ageMin": 18,
+   "ageMax": 35
+  },
+  "tag": "te-translit"
+ },
+ {
+  "q": "మల్కాజిగిరి బూత్ వారీగా",
+  "expect": {
+   "groupBy": "booth"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఎంత మంది ఓటర్లు ఉన్నారు",
+  "expect": {
+   "intent": "count",
+   "gender": null,
+   "ageMin": null
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మొత్తం ఓటర్లు",
+  "expect": {
+   "intent": "count"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఓటర్ల లెక్క చెప్పు",
+  "expect": {
+   "intent": "count"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మహిళా ఓటర్ల జాబితా",
+  "expect": {
+   "intent": "list",
+   "gender": "F"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "60 పైబడిన మహిళల జాబితా",
+  "expect": {
+   "intent": "list",
+   "gender": "F",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "పురుషులు 30 లోపు",
+  "expect": {
+   "gender": "M",
+   "ageMax": [
+    29,
+    30
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "30 కింద వయసు ఉన్న వారు",
+  "expect": {
+   "ageMax": [
+    29,
+    30
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "50 ఏళ్ళ కంటే తక్కువ వయసు ఉన్న మహిళలు",
+  "expect": {
+   "gender": "F",
+   "ageMax": [
+    49,
+    50
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "20 నుండి 30 సంవత్సరాల వయసు ఉన్న యువకులు",
+  "expect": {
+   "ageMin": 20,
+   "ageMax": 30
+  },
+  "tag": "te"
+ },
+ {
+  "q": "అతి ఎక్కువ వయసు ఉన్న మహిళ",
+  "expect": {
+   "intent": "oldest",
+   "gender": "F"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "అతి తక్కువ వయసు ఉన్న పురుషుడు",
+  "expect": {
+   "intent": "youngest",
+   "gender": "M"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "వయసు వారీగా లెక్క చెప్పు",
+  "expect": {
+   "groupBy": "ageBand"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "బూత్ 12 లో 60 ఏళ్ళు పైబడిన మహిళలు",
+  "expect": {
+   "partNo": 12,
+   "gender": "F",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "te"
+ },
+ {
+  "q": "కొత్త ఓటర్లు ఎంత మంది",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 19
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మొదటిసారి ఓటు వేసే వారు",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 19
+  },
+  "tag": "te"
+ },
+ {
+  "q": "60 ఏళ్‌ళు పైబడిన పురుషులు",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "te-zwnj"
+ },
+ {
+  "q": "30 నుండి 40 మధ్య, మహిళలు ఎంత మంది?",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "te"
+ },
+ {
+  "q": "మహిళల సంఖ్య ఎంత",
+  "expect": {
+   "gender": "F",
+   "intent": "count"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "ఈ బూత్ లో అత్యధిక వయసు ఎవరిది",
+  "expect": {
+   "intent": "oldest"
+  },
+  "tag": "te"
+ },
+ {
+  "q": "females 30 నుండి 40",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "males 60 పైన",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "booth 12 లో ఎంత మంది",
+  "expect": {
+   "partNo": 12
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "age 40 పైన ఆడవాళ్ళు",
+  "expect": {
+   "gender": "F",
+   "ageMin": [
+    40,
+    41
+   ]
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "voters 18 to 25 మధ్య",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 25
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "women ఎంత మంది 60 పైన",
+  "expect": {
+   "gender": "F",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "shaik అనే పేరు ఉన్నవారు",
+  "expect": {
+   "nameWords": [
+    "shaik"
+   ]
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "Dammaiguda లో ఎంత మంది మహిళలు",
+  "expect": {
+   "gender": "F",
+   "area": "dammaiguda"
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "booth wise మహిళలు",
+  "expect": {
+   "gender": "F",
+   "groupBy": "booth"
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "age wise లెక్క",
+  "expect": {
+   "groupBy": "ageBand"
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "senior citizens ఎంత మంది",
+  "expect": {
+   "ageMin": 60
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "Kukatpally లో మగవాళ్ళు 40 కంటే ఎక్కువ",
+  "expect": {
+   "gender": "M",
+   "area": "kukatpally",
+   "ageMin": [
+    40,
+    41
+   ]
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "female voters 25 లోపు ఎంత మంది",
+  "expect": {
+   "gender": "F",
+   "ageMax": [
+    24,
+    25
+   ]
+  },
+  "tag": "mixed"
+ },
+ {
+  "q": "dammaiguda lo entha mandi mahilalu",
+  "expect": {
+   "intent": "count",
+   "gender": "F",
+   "area": "dammaiguda"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "30 nundi 40 madhya vayasu unna aadavallu entha mandi",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "60 paina magavallu",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "shaik ani peru unnavaru",
+  "expect": {
+   "nameWords": [
+    "shaik"
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "booth 12 lo voters entha",
+  "expect": {
+   "partNo": 12,
+   "intent": "count"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "yekkuva vayasu evaru",
+  "expect": {
+   "intent": "oldest"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "takkuva vayasu evaru",
+  "expect": {
+   "intent": "youngest"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "sagatu vayasu entha",
+  "expect": {
+   "intent": "avgAge"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "aadavallu entha mandi unnaru",
+  "expect": {
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "magavallu entha mandi",
+  "expect": {
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "streelu enni",
+  "expect": {
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "purushulu enni",
+  "expect": {
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "mahilalu entha mandi",
+  "expect": {
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "magavaru entha mandi",
+  "expect": {
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "ladies entha mandi",
+  "expect": {
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "gents entha mandi",
+  "expect": {
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "60 ella paina vayasu unna vallu",
+  "expect": {
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "60 ellu paina magavallu",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "60 kante ekkuva vayasu unna mahilalu",
+  "expect": {
+   "gender": "F",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "25 kante takkuva vayasu unna vallu",
+  "expect": {
+   "ageMax": [
+    24,
+    25
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "18 kinda vayasu unnavallu",
+  "expect": {
+   "ageMax": [
+    17,
+    18
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "25 lopu vayasu",
+  "expect": {
+   "ageMax": [
+    24,
+    25
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "30 nunchi 40 varaku mahilalu",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "30 nundi 40 varaku magavallu",
+  "expect": {
+   "gender": "M",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "muppai nundi nalabhai madhya mahilalu",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "tenglish-numword"
+ },
+ {
+  "q": "aravai ella paina magavallu",
+  "expect": {
+   "gender": "M",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish-numword"
+ },
+ {
+  "q": "yabhai ella vayasu",
+  "expect": {
+   "ageMin": 50,
+   "ageMax": 50
+  },
+  "tag": "tenglish-numword"
+ },
+ {
+  "q": "booth vaaree mahilalu entha mandi",
+  "expect": {
+   "gender": "F",
+   "groupBy": "booth"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "booth wise voters",
+  "expect": {
+   "groupBy": "booth"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "booth variga lekka",
+  "expect": {
+   "groupBy": "booth"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "vayasu vaaree lekka",
+  "expect": {
+   "groupBy": "ageBand"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "vayasu variga voters",
+  "expect": {
+   "groupBy": "ageBand"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "gender vaaree lekka",
+  "expect": {
+   "groupBy": "gender"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "aadavallu magavallu entha mandi",
+  "expect": {
+   "gender": null,
+   "groupBy": "gender"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "yuvatha entha mandi",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 35
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "yuvakulu entha mandi",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 35
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "vruddhulu entha mandi",
+  "expect": {
+   "ageMin": 60
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "seniors entha mandi",
+  "expect": {
+   "ageMin": 60
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "peru shaik tho modalaiyye vallu",
+  "expect": {
+   "nameWords": [
+    "shaik"
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "reddy ane peru unnavallu entha mandi",
+  "expect": {
+   "nameWords": [
+    "reddy"
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "khan ani peru unna mahilalu",
+  "expect": {
+   "gender": "F",
+   "nameWords": [
+    "khan"
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "house no 8-1-2 lo evaru unnaru",
+  "expect": {
+   "houseNo": "8-1-2"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "inti number 5 lo entha mandi",
+  "expect": {
+   "houseNo": "5"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "house number 12-3-4 lo mahilalu",
+  "expect": {
+   "houseNo": "12-3-4",
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "booth number 7 lo mahilalu",
+  "expect": {
+   "partNo": 7,
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "part 45 lo magavallu entha mandi",
+  "expect": {
+   "partNo": 45,
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "tolichowki lo mahilalu entha",
+  "expect": {
+   "gender": "F",
+   "area": "tolichowki"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "kukatpally lo 60 paina vayasu vallu",
+  "expect": {
+   "area": "kukatpally",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "secunderabad cantonment lo entha mandi voters",
+  "expect": {
+   "area": "secunderabad"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "jubilee hills lo purushulu",
+  "expect": {
+   "gender": "M",
+   "area": "jubilee"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "nacharam lo yuvatha",
+  "expect": {
+   "area": "nacharam",
+   "ageMin": 18,
+   "ageMax": 35
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "malkajgiri booth lo entha mandi",
+  "expect": {
+   "area": "malkajgiri"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "entha mandi voters unnaru",
+  "expect": {
+   "intent": "count",
+   "areaNone": true
+  },
+  "tag": "tenglish-falsepos"
+ },
+ {
+  "q": "mandi entha",
+  "expect": {
+   "intent": "count",
+   "areaNone": true
+  },
+  "tag": "tenglish-falsepos"
+ },
+ {
+  "q": "voters list chupinchu",
+  "expect": {
+   "intent": "list"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "mahilala jabita chupinchu",
+  "expect": {
+   "intent": "list",
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "60 paina vayasu unna vari jabita",
+  "expect": {
+   "intent": "list",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "magavari peru lu cheppu",
+  "expect": {
+   "intent": "list",
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "motham voters entha",
+  "expect": {
+   "intent": "count"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "motham voters lekka cheppu",
+  "expect": {
+   "intent": "count"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "30 to 40 madhya mahilalu",
+  "expect": {
+   "gender": "F",
+   "ageMin": 30,
+   "ageMax": 40
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "age 40 paina mahilalu",
+  "expect": {
+   "gender": "F",
+   "ageMin": [
+    40,
+    41
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "vayasu 40 unna vallu",
+  "expect": {
+   "ageMin": 40,
+   "ageMax": 40
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "40 years unna mahilalu",
+  "expect": {
+   "gender": "F",
+   "ageMin": 40,
+   "ageMax": 40
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "oldest voter evaru",
+  "expect": {
+   "intent": "oldest"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "yekkuva vayasu unna mahila evaru",
+  "expect": {
+   "intent": "oldest",
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "takkuva vayasu unna magavaadu",
+  "expect": {
+   "intent": "youngest",
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "kotha voters entha mandi",
+  "expect": {
+   "ageMin": 18,
+   "ageMax": 19
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "mahilalu 18 nundi 25 varaku booth vaaree",
+  "expect": {
+   "gender": "F",
+   "ageMin": 18,
+   "ageMax": 25,
+   "groupBy": "booth"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "dammaiguda lo 60 paina magavallu entha mandi",
+  "expect": {
+   "gender": "M",
+   "area": "dammaiguda",
+   "ageMin": [
+    60,
+    61
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "dammaiguda lo booth vaaree entha mandi",
+  "expect": {
+   "area": "dammaiguda",
+   "groupBy": "booth"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "voters enni unnaru",
+  "expect": {
+   "intent": "count"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "enni mandi mahilalu unnaru",
+  "expect": {
+   "gender": "F",
+   "intent": "count"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "30 lopu mahilalu entha",
+  "expect": {
+   "gender": "F",
+   "ageMax": [
+    29,
+    30
+   ]
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "mogavallu entha mandi",
+  "expect": {
+   "gender": "M"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "aadapillalu entha mandi",
+  "expect": {
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "pedda vayasu evaru",
+  "expect": {
+   "intent": "oldest"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "average vayasu entha",
+  "expect": {
+   "intent": "avgAge"
+  },
+  "tag": "tenglish"
+ },
+ {
+  "q": "mahilalu entha mandi ekkuva",
+  "expect": {
+   "gender": "F"
+  },
+  "tag": "tenglish"
+ }
+]

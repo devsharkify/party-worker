@@ -1,20 +1,31 @@
 <!DOCTYPE html>
-<html lang="te">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>myTRS</title>
     <link rel="manifest" href="/manifest.json" />
     <style id="expo-reset">
+      @font-face {
+        font-family: "Anek Telugu"; font-weight: 100 800; font-display: swap;
+        src: url("/fonts/anek-telugu-telugu.woff2") format("woff2"); unicode-range: U+D, U+C00-C7F, U+200B-200D, U+25CC;
+      }
+      @font-face {
+        font-family: "Anek Telugu"; font-weight: 100 800; font-display: swap;
+        src: url("/fonts/anek-telugu-latin.woff2") format("woff2"); unicode-range: U+20-7E, U+A0-FF, U+2009, U+2013-2014, U+2018-201E, U+2022, U+2026, U+20B9, U+2212;
+      }
       html, body { height: 100%; }
-      body { overflow: hidden; }
+      body { overflow: hidden; background: #FFFFFF; }
       #root { display: flex; height: 100%; flex: 1; }
     </style>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
-  <script src="/_expo/static/js/web/entry-c894f51c0d50fb67274dba6a97a834e2.js" defer></script>
 </body>
 </html>

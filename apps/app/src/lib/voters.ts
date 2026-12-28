@@ -54,6 +54,7 @@ export interface VoterUnit {
 export interface VoterDetail {
   voter: Voter;
   family: Voter[];
+  boothName?: string | null;
 }
 
 export interface FamilyMemberInput {

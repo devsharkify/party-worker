@@ -19,7 +19,7 @@ import {
   type ScheduleResult,
 } from "./scheduling.service";
 
-const scheduleSchema = z.object({ scheduledAt: z.string().datetime() });
+const scheduleSchema = z.object({ scheduledAt: z.string().datetime({ offset: true }) });
 type ScheduleDto = z.infer<typeof scheduleSchema>;
 
 @ApiTags("scheduling")

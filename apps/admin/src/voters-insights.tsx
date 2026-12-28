@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyState, SkeletonRow, StatCard, useToast } from "./ui";
+import { LoadError } from "./load-error";
 import {
   type AccessLogResponse,
   type ApiFn,
@@ -107,13 +108,11 @@ export function VoterStatsTab({ api }: { api: ApiFn }) {
               label="Voted"
               value={stats ? stats.voted.toLocaleString() : "…"}
               sub={stats ? `${pct(stats.voted, stats.total)} turnout` : undefined}
-              accent="green"
               loading={loading}
             />
             <StatCard
               label="Surveys"
               value={stats ? stats.surveys.toLocaleString() : "…"}
-              accent="saffron"
               loading={loading}
             />
             <StatCard
@@ -127,7 +126,7 @@ export function VoterStatsTab({ api }: { api: ApiFn }) {
           {/* Support stacked bar */}
           {stats ? (
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">
+              <h3 className="mb-3 text-sm font-bold text-slate-400">
                 Support marking
               </h3>
               <div className="flex h-4 overflow-hidden rounded-full bg-slate-200">
@@ -174,7 +173,7 @@ export function VoterStatsTab({ api }: { api: ApiFn }) {
           {stats ? (
             <div className="grid gap-6 md:grid-cols-2">
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">
+                <h3 className="mb-3 text-sm font-bold text-slate-400">
                   Gender
                 </h3>
                 <table className="w-full text-sm">
@@ -200,7 +199,7 @@ export function VoterStatsTab({ api }: { api: ApiFn }) {
                 </table>
               </section>
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">
+                <h3 className="mb-3 text-sm font-bold text-slate-400">
                   Age bands
                 </h3>
                 <table className="w-full text-sm">
@@ -225,13 +224,13 @@ export function VoterStatsTab({ api }: { api: ApiFn }) {
           {/* Child-unit drill-down */}
           {stats && stats.units.length > 0 ? (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <h3 className="border-b border-slate-100 px-5 py-4 text-sm font-bold uppercase tracking-wide text-slate-400">
+              <h3 className="border-b border-slate-100 px-5 py-4 text-sm font-bold text-slate-400">
                 Units under {current.name}
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                    <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                       <th className="px-4 py-3">Unit</th>
                       <th className="px-4 py-3">Type</th>
                       <th className="px-4 py-3 text-right">Total</th>
@@ -284,12 +283,24 @@ export function VoterStatsTab({ api }: { api: ApiFn }) {
 
 const SURVEY_PAGE_SIZE = 20;
 
+/** What the access log shows for each recorded action. */
+const ACTION_LABEL: Record<string, string> = {
+  export_voters: "Downloaded voter list (Excel)",
+  export_surveys: "Downloaded surveys (Excel)",
+  slips_pdf: "Downloaded voter slips (PDF)",
+  phone_copy: "Saved a booth on their phone",
+  survey_checks: "Checked surveys",
+  survey_map: "Opened the survey map",
+  revisit_list: "Opened the visit-again list",
+  survey_list: "Opened the survey list",
+};
+
 function BreakdownTable({ title, data }: { title: string; data: Record<string, number> }) {
   const entries = Object.entries(data).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((sum, [, n]) => sum + n, 0);
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">{title}</h3>
+      <h3 className="mb-3 text-sm font-bold text-slate-400">{title}</h3>
       {entries.length === 0 ? (
         <p className="text-sm text-slate-400">No data yet.</p>
       ) : (
@@ -316,6 +327,8 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
   const [list, setList] = useState<SurveyListResponse | null>(null);
   const [page, setPage] = useState(1);
   const [listLoading, setListLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string>();
+  const [listError, setListError] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
@@ -323,16 +336,8 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
       try {
         const res = await api<SurveyStatsData>("/voters/surveys/stats");
         if (!cancelled) setStats(res);
-      } catch {
-        if (!cancelled) {
-          setStats({
-            total: 0,
-            supportLevel: { strong: 0, leaning: 0, neutral: 0, opposed: 0 },
-            partySupport: {},
-            incomeRange: {},
-            housingType: {},
-          });
-        }
+      } catch (e) {
+        if (!cancelled) setStatsError((e as Error).message);
       }
     })();
     return () => {
@@ -343,14 +348,18 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
   useEffect(() => {
     let cancelled = false;
     setListLoading(true);
+    setListError(undefined);
     (async () => {
       try {
         const res = await api<SurveyListResponse>(
           `/voters/surveys${buildQuery({ page, pageSize: SURVEY_PAGE_SIZE })}`,
         );
         if (!cancelled) setList(res);
-      } catch {
-        if (!cancelled) setList({ items: [], total: 0 });
+      } catch (e) {
+        if (!cancelled) {
+          setListError((e as Error).message);
+          setList({ items: [], total: 0 });
+        }
       } finally {
         if (!cancelled) setListLoading(false);
       }
@@ -362,8 +371,10 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
 
   return (
     <div className="space-y-6">
+      {statsError ? <LoadError message={`Survey stats: ${statsError}`} /> : null}
+
       {/* Stat cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className={statsError ? "hidden" : "grid grid-cols-2 gap-4 lg:grid-cols-5"}>
         <StatCard
           label="Total surveys"
           value={stats ? stats.total.toLocaleString() : "…"}
@@ -372,13 +383,11 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
         <StatCard
           label="Strong"
           value={stats ? stats.supportLevel.strong.toLocaleString() : "…"}
-          accent="green"
           loading={!stats}
         />
         <StatCard
           label="Leaning"
           value={stats ? stats.supportLevel.leaning.toLocaleString() : "…"}
-          accent="saffron"
           loading={!stats}
         />
         <StatCard
@@ -412,6 +421,8 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
               <SkeletonRow key={i} />
             ))}
           </div>
+        ) : listError ? (
+          <LoadError message={listError} />
         ) : !list || list.items.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-400">No surveys recorded yet.</p>
         ) : (
@@ -419,7 +430,7 @@ export function VoterSurveysTab({ api }: { api: ApiFn }) {
             <div className="overflow-x-auto">
               <table className={`w-full text-sm ${listLoading ? "opacity-60" : ""}`}>
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                     <th className="px-4 py-3">Household</th>
                     <th className="px-4 py-3">Mobile</th>
                     <th className="px-4 py-3">Support</th>
@@ -496,11 +507,15 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
   const [logPage, setLogPage] = useState(1);
   const [logs, setLogs] = useState<AccessLogResponse | null>(null);
   const [logsLoading, setLogsLoading] = useState(true);
+  const [grantsError, setGrantsError] = useState<string>();
+  const [logsError, setLogsError] = useState<string>();
 
   const loadGrants = useCallback(async () => {
+    setGrantsError(undefined);
     try {
       setGrants(await api<GrantRow[]>("/voters/grants"));
-    } catch {
+    } catch (e) {
+      setGrantsError((e as Error).message);
       setGrants([]);
     }
   }, [api]);
@@ -512,14 +527,18 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
   useEffect(() => {
     let cancelled = false;
     setLogsLoading(true);
+    setLogsError(undefined);
     (async () => {
       try {
         const res = await api<AccessLogResponse>(
           `/voters/access-logs${buildQuery({ page: logPage, pageSize: LOG_PAGE_SIZE })}`,
         );
         if (!cancelled) setLogs(res);
-      } catch {
-        if (!cancelled) setLogs({ items: [], total: 0 });
+      } catch (e) {
+        if (!cancelled) {
+          setLogsError((e as Error).message);
+          setLogs({ items: [], total: 0 });
+        }
       } finally {
         if (!cancelled) setLogsLoading(false);
       }
@@ -596,7 +615,14 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
             </select>
           </div>
         </div>
-        {grants === null ? (
+        {(grants?.length ?? 0) >= 500 ? (
+          <p className="px-5 py-2 text-sm font-semibold text-amber-600">
+            Showing the first 500 members. Search and role filter cover only these.
+          </p>
+        ) : null}
+        {grantsError ? (
+          <LoadError message={grantsError} onRetry={loadGrants} />
+        ) : grants === null ? (
           <div className="space-y-3 p-5">
             {[0, 1, 2].map((i) => (
               <SkeletonRow key={i} />
@@ -610,7 +636,7 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Phone</th>
                   <th className="px-4 py-3">Role</th>
@@ -661,6 +687,8 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
               <SkeletonRow key={i} />
             ))}
           </div>
+        ) : logsError ? (
+          <LoadError message={logsError} />
         ) : !logs || logs.items.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-400">No access activity yet.</p>
         ) : (
@@ -668,7 +696,7 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
             <div className="overflow-x-auto">
               <table className={`w-full text-sm ${logsLoading ? "opacity-60" : ""}`}>
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                     <th className="px-4 py-3">Time</th>
                     <th className="px-4 py-3">User</th>
                     <th className="px-4 py-3">Action</th>
@@ -686,9 +714,7 @@ export function VoterAccessTab({ api }: { api: ApiFn }) {
                         <span className="ml-1.5 text-xs text-slate-400">{l.user.role}</span>
                       </td>
                       <td className="px-4 py-3">
-                        <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
-                          {l.action}
-                        </code>
+                        <span className="font-semibold text-slate-700">{ACTION_LABEL[l.action] ?? l.action}</span>
                       </td>
                       <td className="px-4 py-3 text-slate-600">{l.detail ?? "—"}</td>
                     </tr>

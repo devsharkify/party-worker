@@ -6,14 +6,20 @@ import "../src/i18n";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { Stack, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Toaster } from "sonner-native";
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { toast, Toaster } from "sonner-native";
 import { AuthProvider, useAuth } from "../src/auth/auth-context";
 import { checkOnboarded, markOnboarded } from "../src/lib/onboarding";
+import { useOutbox } from "../src/lib/outbox";
+import { OutboxBar } from "../src/components/OutboxBar";
+import { LanguageSync } from "../src/components/LanguageSync";
+import { ScreenHeader } from "../src/components/ScreenHeader";
 import { colors, fontFamily, fontWeight, radius, shadow } from "../src/theme";
 import { useHandleDeepLink } from "../src/lib/deeplink";
+import { startDutyPings, stopDutyPings, type FieldMe } from "../src/lib/field";
 
 /**
  * Root error boundary. A render/startup crash on native shows a blank white
@@ -52,10 +58,59 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
  * is only a fast-path cache. This is why a returning user is never asked for
  * their details (name/constituency/DOB) a second time.
  */
+/** Pages that are navy or black at the top need light clock and battery icons. */
+const DARK_TOP = /^\/(login|onboarding\/welcome|reels\/.*)$/;
+
+function BarStyle() {
+  return <StatusBar style={DARK_TOP.test(usePathname()) ? "light" : "dark"} />;
+}
+
+/** While the waiting-work bar sits at the bottom edge, pages above it need no bottom gap. */
+function AboveOutbox({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { waiting, refused } = useOutbox();
+  const barShown = waiting.length + refused.length > 0;
+  return (
+    <SafeAreaInsetsContext.Provider value={barShown ? { ...insets, bottom: 0 } : insets}>
+      <View style={{ flex: 1 }}>{children}</View>
+    </SafeAreaInsetsContext.Provider>
+  );
+}
+
+const PUBLIC_PATH = /^\/(login|join\/.*|accept-invite\/.*)?$/;
+
+const LEADER_PATH = /^\/(leader-dashboard|booth-health|compose-announcement|event-attendance\/.*|field-team|inactive-members|invite|review-submissions|panna\/(assign|coverage))$/;
+
 function OnboardingGuard() {
-  const { user, loading } = useAuth();
+  const isTelugu = useTranslation().i18n.language !== "en";
+  const { user, loading, restoreFailed } = useAuth();
   const router = useRouter();
   const redirectedRef = useRef(false);
+  const hadUserRef = useRef(false);
+  const pathname = usePathname();
+
+  // An inner page opened while signed out (a saved link, an expired session).
+  useEffect(() => {
+    if (!loading && !user && !restoreFailed && !PUBLIC_PATH.test(pathname)) router.replace("/login");
+  }, [loading, user, restoreFailed, pathname, router]);
+
+  // A saved or forwarded link to a page that only leaders can use.
+  useEffect(() => {
+    if (!user || user.isLeader || !LEADER_PATH.test(pathname)) return;
+    toast.info(isTelugu ? "ఈ పేజీ నాయకులకు మాత్రమే." : "This page is for leaders only.");
+    router.replace("/feed");
+  }, [user, pathname, router, isTelugu]);
+
+  // Signed out (logout or expired session) from any screen: go to login.
+  useEffect(() => {
+    if (user) {
+      hadUserRef.current = true;
+    } else if (hadUserRef.current) {
+      hadUserRef.current = false;
+      redirectedRef.current = false;
+      router.replace("/login");
+    }
+  }, [user, router]);
 
   useEffect(() => {
     if (loading || !user || redirectedRef.current) return;
@@ -104,7 +159,10 @@ function PhotoGateModal() {
     try {
       const ImagePicker = await import("expo-image-picker");
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return;
+      if (!perm.granted) {
+        toast.error("Allow photo access in your phone settings.");
+        return;
+      }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"] as any,
         allowsEditing: true,
@@ -126,8 +184,8 @@ function PhotoGateModal() {
       });
       await refreshUser();
       setVisible(false);
-    } catch {
-      setVisible(false);
+    } catch (e) {
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -219,6 +277,57 @@ const pg = StyleSheet.create({
   },
 });
 
+/** Covers the app while the saved session cannot be checked (offline). */
+function RestoreRetry() {
+  const { restoreFailed, retryRestore } = useAuth();
+  const { t, i18n } = useTranslation();
+  if (!restoreFailed) return null;
+  const message =
+    i18n.language === "en"
+      ? "Can't reach the server. Check your internet connection."
+      : "సర్వర్‌ను చేరలేకపోతున్నాం. మీ ఇంటర్నెట్ కనెక్షన్ చూడండి.";
+  return (
+    <View style={[StyleSheet.absoluteFill, rr.wrap]}>
+      <Text style={rr.message}>{message}</Text>
+      <Pressable style={({ pressed }) => [pg.btn, rr.btn, pressed && { opacity: 0.82 }]} onPress={retryRestore}>
+        <Text style={pg.btnText}>{t("common.retry")}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const rr = StyleSheet.create({
+  wrap: { backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", padding: 28 },
+  message: { fontSize: 16, color: colors.text, fontFamily, textAlign: "center", lineHeight: 24, marginBottom: 20 },
+  btn: { maxWidth: 280 },
+});
+
+/** Resume field-duty location pings after an app restart; stop on sign-out. */
+function FieldDutyResume() {
+  const { user, api } = useAuth();
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!userId) {
+      stopDutyPings();
+      return;
+    }
+    let cancelled = false;
+    api<FieldMe>("/field/me")
+      .then((me) => {
+        if (!cancelled && me.onDuty) startDutyPings(api, true);
+      })
+      .catch(() => {
+        // The duty card retries when it is next opened.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, api]);
+
+  return null;
+}
+
 /** Inner component rendered inside the navigator so useRouter() is available. */
 function AppNavigator() {
   useHandleDeepLink();
@@ -226,12 +335,20 @@ function AppNavigator() {
     <>
       <OnboardingGuard />
       <PhotoGateModal />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.bg },
-        }}
-      />
+      <FieldDutyResume />
+      <AboveOutbox>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            // Pages that ask for a header all get the same one.
+            header: ({ options }) => <ScreenHeader title={options.title ?? ""} />,
+            contentStyle: { backgroundColor: colors.bg },
+          }}
+        />
+      </AboveOutbox>
+      <OutboxBar />
+      <LanguageSync />
+      <RestoreRetry />
     </>
   );
 }
@@ -248,7 +365,7 @@ export default function RootLayout() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaProvider>
           <AuthProvider>
-            <StatusBar style="light" />
+            <BarStyle />
             <AppNavigator />
             <Toaster />
           </AuthProvider>

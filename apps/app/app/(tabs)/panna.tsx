@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -8,10 +8,13 @@ import {
   Text,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { useAuth } from "../../src/auth/auth-context";
+import { cachedGet, updateCache } from "../../src/lib/local-cache";
+import { saveOrQueue } from "../../src/lib/outbox";
 import { StateView } from "../../src/components/StateView";
 import { RowSkeleton, SkeletonBlock } from "../../src/components/Skeleton";
 import { VoterRow } from "../../src/components/VoterRow";
@@ -47,9 +50,10 @@ type FilterKey = "all" | "green" | "pending" | "known";
  */
 export default function PannaHome() {
   const router = useRouter();
+  const tabSpace = useTabBarSpace();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
 
   const [data, setData] = useState<PannaMineResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,10 +67,10 @@ export default function PannaHome() {
   const load = useCallback(
     async (asRefresh = false) => {
       if (asRefresh) setRefreshing(true);
-      else setLoading(true);
-      setError(null);
       try {
-        setData(await api<PannaMineResponse>("/panna/mine"));
+        const res = await cachedGet<PannaMineResponse>(api, "/panna/mine");
+        setData(res.data);
+        setError(null);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -77,9 +81,17 @@ export default function PannaHome() {
     [api],
   );
 
-  useEffect(() => {
+  // A tab stays open in the background, so fetch again each time it is shown.
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  function retry() {
+    setLoading(true);
     void load();
-  }, [load]);
+  }
 
   async function toggleKnows(voter: PannaVoter) {
     if (togglingIds.has(voter.id)) return;
@@ -102,10 +114,11 @@ export default function PannaHome() {
     setTogglingIds((prev) => new Set(prev).add(voter.id));
 
     try {
-      await api<{ voterId: string; knowsPersonally: boolean }>(
-        `/panna/mine/${voter.id}/knows`,
-        { method: "PATCH", body: JSON.stringify({ knowsPersonally: nextValue }) },
-      );
+      await saveOrQueue("PATCH", `/panna/mine/${voter.id}/knows`, { knowsPersonally: nextValue });
+      await updateCache<PannaMineResponse>("/panna/mine", (d) => ({
+        ...d,
+        voters: d.voters.map((v) => (v.id === voter.id ? { ...v, knowsPersonally: nextValue } : v)),
+      }));
     } catch {
       // Roll back on failure.
       setData((prev) => {
@@ -145,18 +158,8 @@ export default function PannaHome() {
     return true;
   });
 
-  const title = lang === "te" ? "నా ఓటర్లు" : "My Voters";
-
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
-
       {loading ? (
         <View style={{ padding: 20 }}>
           <SkeletonBlock height={110} rounded={radius.lg} />
@@ -165,14 +168,14 @@ export default function PannaHome() {
             <SkeletonBlock key={i} height={58} rounded={radius.md} style={{ marginTop: 10 }} />
           ))}
         </View>
-      ) : error ? (
+      ) : error && !data ? (
         <StateView
           glyph="⚠️"
           tone="error"
           title={lang === "te" ? "లోడ్ కాలేదు" : "Could not load"}
           message={error}
           retryLabel={lang === "te" ? "మళ్లీ ప్రయత్నించండి" : "Retry"}
-          onRetry={() => void load()}
+          onRetry={retry}
         />
       ) : data && data.total === 0 ? (
         <StateView
@@ -234,7 +237,7 @@ export default function PannaHome() {
               </ScrollView>
             </View>
           }
-          contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: tabSpace }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
           }
@@ -316,12 +319,6 @@ function Chip({
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
 
   summaryCard: {
     backgroundColor: colors.primary, borderRadius: radius.lg, padding: 18, ...shadow,

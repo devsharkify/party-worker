@@ -27,6 +27,14 @@ export interface ChildUnitStat {
   weeklyPoints: number;
 }
 
+export interface UnitRank {
+  position: number;
+  of: number;
+  unitType: string;
+  /** The unit just above, and the points needed to draw level. Null at #1. */
+  next: { unitName: string; pointsBehind: number } | null;
+}
+
 export interface TeamStats {
   unitId: string;
   unitName: string;
@@ -39,6 +47,8 @@ export interface TeamStats {
   totalShares: number;
   byTier: TeamTierCounts;
   topPerformers: TeamTopPerformer[];
+  /** Where this unit stands among its neighbours this week; null for the top unit. */
+  rank: UnitRank | null;
   /** Direct child units ranked by weekly activity — the coverage-gap view. */
   childUnits: ChildUnitStat[];
 }

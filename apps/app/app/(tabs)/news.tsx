@@ -1,3 +1,4 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import {
   Dimensions,
   FlatList,
@@ -12,6 +13,8 @@ import {
   View,
 } from "react-native";
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
 import { Feather } from "@expo/vector-icons";
 import { RemoteImage } from "../../src/components/RemoteImage";
 import { useApi } from "../../src/hooks";
@@ -21,6 +24,10 @@ import { API_URL } from "../../src/config";
 
 const SCREEN_W = Dimensions.get("window").width;
 const CARD_W = Math.min(SCREEN_W, 480);
+const WEB_SNAP = Platform.OS === "web" ? ({ scrollSnapType: "x mandatory" } as object) : null;
+const WEB_SNAP_ITEM = Platform.OS === "web" ? ({ scrollSnapAlign: "start" } as object) : null;
+const EDGE = 16;
+const IMG_W = CARD_W - EDGE * 2;
 
 type NewsItem = {
   id: string;
@@ -53,11 +60,19 @@ type PollListItem = {
   optionB: string;
   endsAt: string;
   _count: { votes: number };
+  /** Filled in when this person has already voted. */
+  myResult: PollResult | null;
 };
 
+function useTe(): boolean {
+  return useTranslation().i18n.language !== "en";
+}
+
 function PollCard({ poll, onVoted }: { poll: PollListItem; onVoted: (result: PollResult) => void }) {
+  const te = useTe();
   const { api } = useAuth();
-  const [result, setResult] = useState<PollResult | null>(null);
+  const [newResult, setResult] = useState<PollResult | null>(null);
+  const result = newResult ?? poll.myResult;
   const [busy, setBusy] = useState(false);
 
   async function vote(choice: "A" | "B") {
@@ -67,10 +82,11 @@ function PollCard({ poll, onVoted }: { poll: PollListItem; onVoted: (result: Pol
       const r = await api<PollResult>(`/polls/${poll.id}/vote`, { method: "POST", body: JSON.stringify({ choice }) });
       setResult(r);
       onVoted(r);
-    } catch {
-      // already voted — fetch results
+    } catch (e) {
+      // Voted earlier on another phone: show the result instead.
       const r = await api<PollResult>(`/polls/${poll.id}/results`).catch(() => null);
-      if (r) setResult(r);
+      if (r?.myChoice) setResult(r);
+      else toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -108,7 +124,7 @@ function PollCard({ poll, onVoted }: { poll: PollListItem; onVoted: (result: Pol
           );
         })}
       </View>
-      <Text style={st.pollMeta}>{total} votes · ends {timeAgo(poll.endsAt)}</Text>
+      <Text style={st.pollMeta}>{te ? `${total} ఓట్లు · ${timeLeft(poll.endsAt)} మిగిలింది` : `${total} votes · ends in ${timeLeft(poll.endsAt)}`}</Text>
     </View>
   );
 }
@@ -120,6 +136,23 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
+/** Open the installed app, else its website. canOpenURL is not used because
+ *  Android 11+ answers false for schemes missing from the manifest queries. */
+async function openApp(appUrl: string, webUrl: string): Promise<void> {
+  if (Platform.OS === "web") {
+    await Linking.openURL(webUrl);
+    return;
+  }
+  await Linking.openURL(appUrl).catch(() => Linking.openURL(webUrl));
+}
+
+function timeLeft(iso: string): string {
+  const diff = Math.max(0, (new Date(iso).getTime() - Date.now()) / 1000);
+  if (diff < 3600) return `${Math.ceil(diff / 60)}m`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+  return `${Math.floor(diff / 86400)}d`;
+}
+
 function ShareSheet({
   item,
   onClose,
@@ -129,6 +162,7 @@ function ShareSheet({
   onClose: () => void;
   onShareDone: () => void;
 }) {
+  const te = useTe();
   const summary = item.body.length > 220 ? `${item.body.slice(0, 220).trimEnd()}…` : item.body;
   const cardUrl = `${API_URL}/news/${item.id}/card`;
   const shareText = `📰 ${item.title}\n\n${summary}\n\n${cardUrl}`;
@@ -137,13 +171,7 @@ function ShareSheet({
 
   async function toWhatsApp() {
     const encoded = encodeURIComponent(shareText);
-    const url = `whatsapp://send?text=${encoded}`;
-    const supported = await Linking.canOpenURL(url);
-    if (supported) {
-      await Linking.openURL(url);
-    } else {
-      await Linking.openURL(`https://web.whatsapp.com/send?text=${encoded}`);
-    }
+    await openApp(`whatsapp://send?text=${encoded}`, `https://web.whatsapp.com/send?text=${encoded}`);
     done();
   }
 
@@ -160,22 +188,12 @@ function ShareSheet({
         }
       } catch { /* non-critical */ }
     }
-    const supported = await Linking.canOpenURL("whatsapp://status");
-    if (supported) {
-      await Linking.openURL("whatsapp://status");
-    } else {
-      await Linking.openURL("https://web.whatsapp.com");
-    }
+    await openApp("whatsapp://status", "https://web.whatsapp.com");
     done();
   }
 
   async function toInstagram() {
-    const supported = await Linking.canOpenURL("instagram://");
-    if (supported) {
-      await Linking.openURL("instagram://");
-    } else {
-      await Linking.openURL("https://www.instagram.com");
-    }
+    await openApp("instagram://", "https://www.instagram.com");
     done();
   }
 
@@ -190,7 +208,7 @@ function ShareSheet({
     <Pressable style={st.sheetOverlay} onPress={onClose}>
       <Pressable style={st.sheet} onPress={() => {}}>
         <View style={st.sheetHandle} />
-        <Text style={st.sheetTitle}>Share</Text>
+        <Text style={st.sheetTitle}>{te ? "షేర్ చేయండి" : "Share"}</Text>
 
         <View style={st.sheetRow}>
           <Pressable style={({ pressed }) => [st.sheetBtn, pressed && { opacity: 0.75 }]} onPress={toWhatsApp}>
@@ -237,15 +255,16 @@ function NewsCard({
   total: number;
   onShare: (item: NewsItem) => void;
 }) {
+  const te = useTe();
   return (
-    <View style={[st.card, { width: CARD_W }]}>
+    <View style={[st.card, { width: IMG_W }]}>
       {item.isBreaking ? (
         <View style={st.breakingBanner}>
-          <Text style={st.breakingText}>🔴 BREAKING</Text>
+          <Text style={st.breakingText}>{te ? "బ్రేకింగ్" : "BREAKING"}</Text>
         </View>
       ) : null}
       {item.imageUrl && (
-        <RemoteImage uri={item.imageUrl} width={CARD_W} height={220} />
+        <RemoteImage uri={item.imageUrl} width={IMG_W} height={220} />
       )}
 
       <View style={st.cardBody}>
@@ -278,7 +297,7 @@ function NewsCard({
               >
                 <View style={st.readOriginalBtn}>
                   <Feather name="external-link" size={11} color={colors.primary} />
-                  <Text style={st.readOriginalText}>Source</Text>
+                  <Text style={st.readOriginalText}>{te ? "మూలం" : "Source"}</Text>
                 </View>
               </Pressable>
             ) : null}
@@ -288,7 +307,7 @@ function NewsCard({
             onPress={() => onShare(item)}
           >
             <Feather name="share-2" size={15} color="#fff" />
-            <Text style={st.shareBtnText}>Share</Text>
+            <Text style={st.shareBtnText}>{te ? "షేర్ చేయండి" : "Share"}</Text>
           </Pressable>
         </View>
       </View>
@@ -297,6 +316,8 @@ function NewsCard({
 }
 
 export default function News() {
+  const tabSpace = useTabBarSpace();
+  const te = useTe();
   const { data, loading, refreshing, error, reload, refresh } =
     useApi<NewsItem[]>("/news");
   const polls = useApi<PollListItem[]>("/polls");
@@ -324,20 +345,10 @@ export default function News() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Text style={st.headerTitle}>News</Text>
-        {!loading && (
-          <View style={st.headerRight}>
-            <Feather name="rss" size={16} color={colors.primary} />
-            <Text style={st.headerSub}>{items.length} stories</Text>
-          </View>
-        )}
-      </View>
-
       {loading && !data && (
         <View style={st.skeletonWrap}>
           {[0, 1].map((i) => (
-            <View key={i} style={[st.card, st.skeletonCard, { width: CARD_W }]}>
+            <View key={i} style={[st.card, st.skeletonCard, { width: IMG_W }]}>
               <View style={st.skeletonImg} />
               <View style={st.skeletonBody}>
                 <View style={[st.skeletonLine, { width: "40%", height: 12 }]} />
@@ -353,48 +364,22 @@ export default function News() {
       {error && !data && (
         <View style={st.errorWrap}>
           <Feather name="wifi-off" size={40} color={colors.textMuted} />
-          <Text style={st.errorTitle}>Couldn't load news</Text>
+          <Text style={st.errorTitle}>{te ? "వార్తలు లోడ్ కాలేదు" : "Couldn't load news"}</Text>
           <Text style={st.errorMsg}>{error}</Text>
           <Pressable style={({ pressed }) => [st.retryBtn, pressed && { opacity: 0.75 }]} onPress={reload}>
-            <Text style={st.retryText}>Retry</Text>
+            <Text style={st.retryText}>{te ? "మళ్లీ ప్రయత్నించండి" : "Retry"}</Text>
           </Pressable>
         </View>
       )}
 
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: tabSpace }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
+      >
       {items.length > 0 && (
         <>
-          <FlatList
-            ref={flatRef}
-            data={items}
-            keyExtractor={(item) => item.id}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={CARD_W}
-            decelerationRate="fast"
-            bounces={false}
-            onMomentumScrollEnd={(e) => {
-              const idx = Math.round(e.nativeEvent.contentOffset.x / CARD_W);
-              setCurrentIndex(idx);
-            }}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={refresh}
-                tintColor={colors.primary}
-              />
-            }
-            renderItem={({ item, index }) => (
-              <NewsCard
-                item={item}
-                index={index}
-                total={items.length}
-                onShare={setShareItem}
-              />
-            )}
-          />
-
-          {/* Prev / Next nav */}
+          {/* Prev / Next: above the stories, whose height varies, so it never ends up under the tab bar */}
           <View style={st.navRow}>
             <Pressable
               style={({ pressed }) => [st.navBtn, currentIndex === 0 && st.navBtnDisabled, pressed && { opacity: 0.75 }]}
@@ -404,7 +389,7 @@ export default function News() {
               <Feather
                 name="chevron-left"
                 size={20}
-                color={currentIndex === 0 ? colors.textMuted : "#fff"}
+                color={currentIndex === 0 ? colors.textMuted : colors.primary}
               />
               <Text
                 style={[
@@ -412,7 +397,7 @@ export default function News() {
                   currentIndex === 0 && { color: colors.textMuted },
                 ]}
               >
-                Previous
+                {te ? "మునుపటి" : "Previous"}
               </Text>
             </Pressable>
 
@@ -444,24 +429,49 @@ export default function News() {
                   currentIndex === items.length - 1 && { color: colors.textMuted },
                 ]}
               >
-                Next
+                {te ? "తర్వాత" : "Next"}
               </Text>
               <Feather
                 name="chevron-right"
                 size={20}
                 color={
-                  currentIndex === items.length - 1 ? colors.textMuted : "#fff"
+                  currentIndex === items.length - 1 ? colors.textMuted : colors.primary
                 }
               />
             </Pressable>
           </View>
+
+          <FlatList
+            ref={flatRef}
+            data={items}
+            keyExtractor={(item) => item.id}
+            horizontal
+            // In browsers the built-in paging snaps every swipe back to the first story.
+            pagingEnabled={Platform.OS !== "web"}
+            showsHorizontalScrollIndicator={false}
+            style={[{ flexGrow: 0, marginTop: 6 }, WEB_SNAP]}
+            snapToInterval={CARD_W}
+            decelerationRate="fast"
+            bounces={false}
+            // Browsers never report the end of a swipe, so follow the position itself.
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              const idx = Math.round(e.nativeEvent.contentOffset.x / CARD_W);
+              setCurrentIndex(idx);
+            }}
+            renderItem={({ item, index }) => (
+              <View style={WEB_SNAP_ITEM}>
+                <NewsCard item={item} index={index} total={items.length} onShare={setShareItem} />
+              </View>
+            )}
+          />
         </>
       )}
 
       {/* Active Polls */}
       {(polls.data ?? []).length > 0 && (
         <View style={st.pollsSection}>
-          <Text style={st.pollsSectionTitle}>📊 Active Polls</Text>
+          <Text style={st.pollsSectionTitle}>{te ? "మీ అభిప్రాయం" : "Your opinion"}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
             {(polls.data ?? []).map((p) => (
               <PollCard key={p.id} poll={p} onVoted={() => polls.reload()} />
@@ -469,6 +479,8 @@ export default function News() {
           </ScrollView>
         </View>
       )}
+
+      </ScrollView>
 
       {shareItem && (
         <ShareSheet
@@ -482,20 +494,7 @@ export default function News() {
 }
 
 const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: "#0d0d1a" },
-
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 12,
-    backgroundColor: "#0d0d1a",
-  },
-  headerTitle: { fontSize: 24, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(24) },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 6 },
-  headerSub: { fontSize: 13, color: colors.textMuted, fontFamily, lineHeight: lh(13) },
+  fill: { flex: 1, backgroundColor: colors.bg },
 
   breakingBanner: {
     backgroundColor: "#DC2626",
@@ -508,12 +507,16 @@ const st = StyleSheet.create({
 
   // Card
   card: {
-    backgroundColor: "#111",
+    alignSelf: "flex-start",
+    maxHeight: "100%",
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
     overflow: "hidden",
-    marginBottom: 8,
+    marginHorizontal: EDGE,
   },
-  cardBody: { padding: 16 },
+  cardBody: { padding: 20 },
   cardMeta: {
     flexDirection: "row",
     alignItems: "center",
@@ -524,9 +527,7 @@ const st = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#1a1a1a",
-    borderWidth: 1,
-    borderColor: colors.primary + "44",
+    backgroundColor: colors.primarySoft,
     borderRadius: radius.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -534,14 +535,14 @@ const st = StyleSheet.create({
   handleText: { fontSize: 12, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(12) },
   timeText: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
   cardTitle: {
-    fontSize: 17,
+    fontSize: 22,
     fontWeight: "700",
-    color: "#fff",
-    lineHeight: 24,
+    color: colors.text,
+    lineHeight: lh(22),
     marginBottom: 10,
     fontFamily,
   },
-  cardBody2: { fontSize: 14, color: "#94a3b8", lineHeight: 22, fontFamily },
+  cardBody2: { fontSize: 16, color: colors.textMuted, lineHeight: 24, fontFamily },
   cardFooter: {
     flexDirection: "row",
     alignItems: "center",
@@ -549,7 +550,7 @@ const st = StyleSheet.create({
     marginTop: 16,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#222",
+    borderTopColor: colors.border,
   },
   paginationText: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
   readOriginalBtn: {
@@ -562,7 +563,7 @@ const st = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  readOriginalText: { fontSize: 11, color: colors.primary, fontFamily, lineHeight: lh(11) },
+  readOriginalText: { fontSize: 12, color: colors.primary, fontFamily, lineHeight: lh(12) },
   shareBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -581,7 +582,6 @@ const st = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: "#000",
   },
   navBtn: {
     flexDirection: "row",
@@ -590,26 +590,29 @@ const st = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: radius.md,
-    backgroundColor: "#1a1a1a",
+    height: 44,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  navBtnDisabled: { backgroundColor: "#111" },
-  navBtnText: { fontSize: 13, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(13) },
+  navBtnDisabled: { opacity: 0.5 },
+  navBtnText: { fontSize: 14, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(13) },
   dots: { flexDirection: "row", alignItems: "center", gap: 5 },
   dot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: "#333",
+    backgroundColor: "#C9CEDA",
   },
   dotActive: { backgroundColor: colors.primary, width: 18 },
-  dotMore: { fontSize: 11, color: colors.textMuted, marginLeft: 2, fontFamily, lineHeight: lh(11) },
+  dotMore: { fontSize: 12, color: colors.textMuted, marginLeft: 2, fontFamily, lineHeight: lh(12) },
 
   // Skeleton
   skeletonWrap: { flex: 1, alignItems: "center", paddingTop: 8 },
   skeletonCard: { marginBottom: 0 },
-  skeletonImg: { width: CARD_W, height: 220, backgroundColor: "#1e1e2e" },
+  skeletonImg: { width: IMG_W, height: 220, backgroundColor: colors.skeleton },
   skeletonBody: { padding: 16 },
-  skeletonLine: { backgroundColor: "#252540", borderRadius: 4 },
+  skeletonLine: { backgroundColor: colors.skeleton, borderRadius: 4 },
 
   // Error
   errorWrap: {
@@ -619,7 +622,7 @@ const st = StyleSheet.create({
     padding: 32,
     gap: 12,
   },
-  errorTitle: { fontSize: 17, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(17) },
+  errorTitle: { fontSize: 17, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(17) },
   errorMsg: { fontSize: 14, color: colors.textMuted, textAlign: "center", fontFamily, lineHeight: lh(14) },
   retryBtn: {
     marginTop: 8,
@@ -637,11 +640,11 @@ const st = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.6)",
+    backgroundColor: "rgba(10,21,53,0.45)",
     justifyContent: "flex-end",
   },
   sheet: {
-    backgroundColor: "#111",
+    backgroundColor: colors.card,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     paddingBottom: 32,
@@ -652,14 +655,14 @@ const st = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#333",
+    backgroundColor: colors.border,
     alignSelf: "center",
     marginBottom: 16,
   },
   sheetTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: "700",
-    color: "#fff",
+    color: colors.text,
     marginBottom: 20,
     textAlign: "center",
     fontFamily,
@@ -677,10 +680,10 @@ const st = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  sheetLabel: { fontSize: 12, color: "#94a3b8", fontWeight: "600", fontFamily, lineHeight: lh(12) },
+  sheetLabel: { fontSize: 13, color: colors.text, fontWeight: "600", fontFamily, lineHeight: lh(12) },
 
-  pollsSection: { paddingTop: 12, paddingBottom: 8 },
-  pollsSectionTitle: { fontSize: 13, fontWeight: "700", color: colors.textMuted, paddingHorizontal: 16, marginBottom: 8, fontFamily, lineHeight: lh(13) },
+  pollsSection: { paddingTop: 12, paddingBottom: 20 },
+  pollsSectionTitle: { fontSize: 20, fontWeight: "700", color: colors.text, paddingHorizontal: 16, marginBottom: 8, fontFamily, lineHeight: lh(13) },
   pollCard: { width: 240, backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, borderWidth: 1, borderColor: colors.border },
   pollQuestion: { fontSize: 14, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(14) },
   pollOption: {
@@ -696,5 +699,5 @@ const st = StyleSheet.create({
   pollBar: { position: "absolute", top: 0, left: 0, bottom: 0, backgroundColor: colors.primary + "22" },
   pollOptionText: { fontSize: 13, color: colors.text, fontFamily, lineHeight: lh(13), zIndex: 1 },
   pollOptionTextChosen: { color: colors.primary, fontWeight: "700" },
-  pollMeta: { fontSize: 11, color: colors.textMuted, marginTop: 8, fontFamily, lineHeight: lh(11) },
+  pollMeta: { fontSize: 12, color: colors.textMuted, marginTop: 8, fontFamily, lineHeight: lh(12) },
 });

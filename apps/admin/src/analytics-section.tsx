@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdmin } from "./admin-auth";
+import { LoadError } from "./load-error";
 import { EmptyState, SectionHeader, SkeletonRow } from "./ui";
 
 // ---- Types ---------------------------------------------------------------
@@ -84,7 +85,7 @@ function HeatmapTable({
   }) => (
     <th
       onClick={() => toggleSort(col)}
-      className={`cursor-pointer select-none px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-400 hover:text-slate-600 ${
+      className={`cursor-pointer select-none px-4 py-3 text-xs font-bold text-slate-400 hover:text-slate-600 ${
         align === "right" ? "text-right" : "text-left"
       }`}
     >
@@ -119,10 +120,10 @@ function HeatmapTable({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50 text-left">
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+              <th className="px-4 py-3 text-left text-xs font-bold text-slate-400">
                 OrgUnit Name
               </th>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+              <th className="px-4 py-3 text-left text-xs font-bold text-slate-400">
                 Type
               </th>
               <ColHeader label="Total Reach" col="totalReach" />
@@ -138,13 +139,13 @@ function HeatmapTable({
               >
                 <td className="px-4 py-3 font-bold text-slate-900">{row.orgUnitName}</td>
                 <td className="px-4 py-3 capitalize text-slate-500">{row.orgUnitType}</td>
-                <td className="px-4 py-3 text-right font-extrabold text-navy">
+                <td className="px-4 py-3 text-right font-bold text-navy">
                   {row.totalReach.toLocaleString()}
                 </td>
                 <td className="px-4 py-3 text-right font-semibold text-slate-700">
                   {row.totalShares.toLocaleString()}
                 </td>
-                <td className="px-4 py-3 text-right font-semibold text-saffron">
+                <td className="px-4 py-3 text-right font-semibold text-[#8A5E00]">
                   {ratio(row.totalReach, row.totalShares)}
                 </td>
               </tr>
@@ -194,9 +195,9 @@ function TopCreativesList({
         >
           <div className="flex items-center gap-3">
             <span
-              className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-extrabold ${
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold ${
                 i === 0
-                  ? "bg-saffron text-white"
+                  ? "bg-saffron text-navydark"
                   : i === 1
                     ? "bg-slate-300 text-slate-700"
                     : i === 2
@@ -212,7 +213,7 @@ function TopCreativesList({
             </div>
           </div>
           <div className="shrink-0 text-right">
-            <div className="text-lg font-extrabold text-navy">
+            <div className="text-lg font-bold text-navy">
               {c.totalReach.toLocaleString()}
             </div>
             <div className="text-xs text-slate-400">
@@ -267,7 +268,7 @@ function ScoringMaintenanceButtons({ api }: { api: <T>(path: string, opts?: Requ
 
   return (
     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
-      <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-amber-700">
+      <h3 className="mb-1 text-sm font-bold text-amber-700">
         Scoring Maintenance
       </h3>
       <p className="mb-4 text-xs text-amber-600">
@@ -314,15 +315,21 @@ export function AnalyticsSection() {
   const [heatmap, setHeatmap] = useState<HeatmapRow[] | null>(null);
   const [topCreatives, setTopCreatives] = useState<TopCreativeRow[] | null>(null);
   const [heatmapOrgType, setHeatmapOrgType] = useState("constituency");
+  const [heatmapError, setHeatmapError] = useState<string>();
+  const [topError, setTopError] = useState<string>();
+  const heatmapSeq = useRef(0);
 
   const loadHeatmap = useCallback(
     async (orgUnitType: string) => {
+      const mySeq = ++heatmapSeq.current;
       setHeatmap(null);
+      setHeatmapError(undefined);
       try {
-        setHeatmap(
-          await api<HeatmapRow[]>(`/analytics/heatmap?orgUnitType=${orgUnitType}`),
-        );
-      } catch {
+        const res = await api<HeatmapRow[]>(`/analytics/heatmap?orgUnitType=${orgUnitType}`);
+        if (heatmapSeq.current === mySeq) setHeatmap(res);
+      } catch (e) {
+        if (heatmapSeq.current !== mySeq) return;
+        setHeatmapError((e as Error).message);
         setHeatmap([]);
       }
     },
@@ -330,9 +337,11 @@ export function AnalyticsSection() {
   );
 
   const loadTopCreatives = useCallback(async () => {
+    setTopError(undefined);
     try {
       setTopCreatives(await api<TopCreativeRow[]>("/analytics/top-creatives?limit=10"));
-    } catch {
+    } catch (e) {
+      setTopError((e as Error).message);
       setTopCreatives([]);
     }
   }, [api]);
@@ -357,7 +366,7 @@ export function AnalyticsSection() {
             count={heatmap === null ? undefined : heatmap.length}
           />
           <div className="flex items-center gap-2">
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <label className="text-xs font-semibold text-slate-400">
               Level
             </label>
             <select
@@ -373,7 +382,11 @@ export function AnalyticsSection() {
             </select>
           </div>
         </div>
-        <HeatmapTable rows={heatmap} loading={heatmap === null} />
+        {heatmapError ? (
+          <LoadError message={heatmapError} onRetry={() => void loadHeatmap(heatmapOrgType)} />
+        ) : (
+          <HeatmapTable rows={heatmap} loading={heatmap === null} />
+        )}
       </section>
 
       {/* ===== Top Creatives ===== */}
@@ -382,7 +395,11 @@ export function AnalyticsSection() {
           title="Top creatives by reach"
           count={topCreatives === null ? undefined : topCreatives.length}
         />
-        <TopCreativesList rows={topCreatives} loading={topCreatives === null} />
+        {topError ? (
+          <LoadError message={topError} onRetry={loadTopCreatives} />
+        ) : (
+          <TopCreativesList rows={topCreatives} loading={topCreatives === null} />
+        )}
       </section>
 
       {/* ===== Scoring Maintenance ===== */}

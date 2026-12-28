@@ -39,17 +39,17 @@ const st = StyleSheet.create({
     maxWidth: "100%",
   },
   field: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
     color: colors.primary,
     fontFamily,
-    lineHeight: lh(11),
+    lineHeight: lh(12),
   },
   values: {
     flexShrink: 1,
-    fontSize: 11,
+    fontSize: 12,
     color: colors.text,
     fontFamily,
-    lineHeight: lh(11),
+    lineHeight: lh(12),
   },
 });

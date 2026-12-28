@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { computeSharePoints } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
@@ -64,7 +65,8 @@ export class ReachService {
     });
     const key = share.creative.sourceKey;
     const sourceUrl = /^https?:\/\//.test(key) ? key : this.storage.publicUrl(key);
-    return render?.cachedUrl ?? sourceUrl ?? this.env.WEB_APP_URL;
+    const personal = share.creative.type === "video" ? render?.cachedVideoUrl : render?.cachedUrl;
+    return personal ?? sourceUrl ?? this.env.WEB_APP_URL;
   }
 
   /**
@@ -88,9 +90,12 @@ export class ReachService {
       await this.prisma.reachHit.create({
         data: { trackedLinkId: linkId, shareEventId: share.id, dedupHash, day },
       });
-    } catch {
+    } catch (e) {
       // unique violation => same device already counted today
-      return { counted: false };
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        return { counted: false };
+      }
+      throw e;
     }
 
     const reach = await this.prisma.reachEvent.upsert({
@@ -118,10 +123,12 @@ export class ReachService {
     const target = Math.round(computeSharePoints(reach));
     const delta = target - awardedSoFar;
     if (delta <= 0) return;
-    await this.scoring.award(userId, "share", delta, { shareEventId, reach });
-    await this.prisma.shareEvent.update({
-      where: { id: shareEventId },
+    // Claim the increment first: if another tap already moved the total, skip.
+    const claimed = await this.prisma.shareEvent.updateMany({
+      where: { id: shareEventId, basePointsAwarded: awardedSoFar },
       data: { basePointsAwarded: target },
     });
+    if (claimed.count === 0) return;
+    await this.scoring.award(userId, "share", delta, { shareEventId, reach });
   }
 }

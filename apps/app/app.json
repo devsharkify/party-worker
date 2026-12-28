@@ -58,6 +58,26 @@
       "fallbackToCacheTimeout": 0
     },
     "plugins": [
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Anek Telugu",
+                "fontDefinitions": [
+                { "path": "./assets/fonts/AnekTelugu-Regular.ttf", "weight": 400 },
+                { "path": "./assets/fonts/AnekTelugu-Medium.ttf", "weight": 500 },
+                { "path": "./assets/fonts/AnekTelugu-SemiBold.ttf", "weight": 600 },
+                { "path": "./assets/fonts/AnekTelugu-Bold.ttf", "weight": 700 },
+                { "path": "./assets/fonts/AnekTelugu-ExtraBold.ttf", "weight": 800 }
+                ]
+              }
+            ]
+          },
+          "ios": { "fonts": ["./assets/fonts/AnekTelugu-Regular.ttf", "./assets/fonts/AnekTelugu-Medium.ttf", "./assets/fonts/AnekTelugu-SemiBold.ttf", "./assets/fonts/AnekTelugu-Bold.ttf", "./assets/fonts/AnekTelugu-ExtraBold.ttf"] }
+        }
+      ],
       "expo-updates",
       "expo-router",
       "expo-secure-store",

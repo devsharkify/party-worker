@@ -10,6 +10,7 @@ import {
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { SkeletonBlock } from "../../src/components/Skeleton";
@@ -28,7 +29,7 @@ export default function MySurveys() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
 
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,13 +73,7 @@ export default function MySurveys() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       {loading ? (
         <View style={{ padding: 16 }}>
@@ -147,12 +142,6 @@ export default function MySurveys() {
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
   card: {
     flexDirection: "row", alignItems: "center", gap: 10,
     backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
@@ -161,5 +150,5 @@ const st = StyleSheet.create({
   name: { fontSize: 15, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(15) },
   meta: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginTop: 2 },
   supportChip: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  supportChipText: { color: "#fff", fontSize: 11, fontWeight: "700", fontFamily, lineHeight: lh(11) },
+  supportChipText: { color: "#fff", fontSize: 12, fontWeight: "700", fontFamily, lineHeight: lh(12) },
 });

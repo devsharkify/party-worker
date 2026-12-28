@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Prisma } from "@prisma/client";
 import { computeSharePoints } from "@pw/shared";
 import { ReachService } from "../src/share/reach.service";
 
@@ -82,7 +83,7 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
     const prisma = {
       shareEvent: {
         findUnique: vi.fn().mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: 0 }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       reachHit: { create: vi.fn().mockResolvedValue({}) },
       reachEvent: { upsert: vi.fn().mockResolvedValue({ uniqueCount: 1 }) },
@@ -99,8 +100,8 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
       reach: 1,
     });
     // basePointsAwarded bumped to the new target
-    expect(prisma.shareEvent.update).toHaveBeenCalledWith({
-      where: { id: "se1" },
+    expect(prisma.shareEvent.updateMany).toHaveBeenCalledWith({
+      where: { id: "se1", basePointsAwarded: 0 },
       data: { basePointsAwarded: target },
     });
   });
@@ -110,7 +111,7 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
     const prisma = {
       shareEvent: {
         findUnique: vi.fn().mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: 5 }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       reachHit: { create: vi.fn().mockResolvedValue({}) },
       reachEvent: { upsert: vi.fn().mockResolvedValue({ uniqueCount: 100 }) },
@@ -122,8 +123,8 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
 
     const target = Math.round(computeSharePoints(100)); // 12
     expect(scoring.award).toHaveBeenCalledWith("u1", "share", target - 5, expect.any(Object));
-    expect(prisma.shareEvent.update).toHaveBeenCalledWith({
-      where: { id: "se1" },
+    expect(prisma.shareEvent.updateMany).toHaveBeenCalledWith({
+      where: { id: "se1", basePointsAwarded: 5 },
       data: { basePointsAwarded: target },
     });
   });
@@ -132,7 +133,7 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
     const prisma = {
       shareEvent: {
         findUnique: vi.fn().mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: 12 }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       reachHit: { create: vi.fn().mockResolvedValue({}) },
       reachEvent: { upsert: vi.fn().mockResolvedValue({ uniqueCount: 1 }) }, // target 2 < 12
@@ -144,16 +145,18 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
 
     expect(res).toEqual({ counted: true }); // hit still recorded
     expect(scoring.award).not.toHaveBeenCalled();
-    expect(prisma.shareEvent.update).not.toHaveBeenCalled();
+    expect(prisma.shareEvent.updateMany).not.toHaveBeenCalled();
   });
 
   it("duplicate device: reachHit.create throws (unique violation) => {counted:false}, no award", async () => {
     const prisma = {
       shareEvent: {
         findUnique: vi.fn().mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: 0 }),
-        update: vi.fn(),
+        updateMany: vi.fn(),
       },
-      reachHit: { create: vi.fn().mockRejectedValue(new Error("unique constraint")) },
+      reachHit: { create: vi.fn().mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "6" }),
+        ) },
       reachEvent: { upsert: vi.fn() },
     };
     const scoring = makeScoring();
@@ -164,6 +167,33 @@ describe("ReachService.recordTap — dedup + incremental award", () => {
     expect(res).toEqual({ counted: false });
     expect(prisma.reachEvent.upsert).not.toHaveBeenCalled();
     expect(scoring.award).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReachService.recordTap — races", () => {
+  it("does not pay when another tap already claimed the increment", async () => {
+    const prisma = {
+      shareEvent: {
+        findUnique: vi.fn().mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: 0 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      reachHit: { create: vi.fn().mockResolvedValue({}) },
+      reachEvent: { upsert: vi.fn().mockResolvedValue({ uniqueCount: 2 }) },
+    };
+    const scoring = makeScoring();
+    const svc = new ReachService(prisma as any, scoring as any, makeStorage() as any, env);
+
+    await svc.recordTap("link1", "203.0.113.7", "Mozilla/5.0");
+    expect(scoring.award).not.toHaveBeenCalled();
+  });
+
+  it("a real database failure is not mistaken for a duplicate device", async () => {
+    const prisma = {
+      shareEvent: { findUnique: vi.fn().mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: 0 }) },
+      reachHit: { create: vi.fn().mockRejectedValue(new Error("connection lost")) },
+    };
+    const svc = new ReachService(prisma as any, makeScoring() as any, makeStorage() as any, env);
+    await expect(svc.recordTap("link1", "203.0.113.7", "Mozilla/5.0")).rejects.toThrow("connection lost");
   });
 });
 

@@ -94,6 +94,8 @@ export interface FeedItem {
   sourceUrl: string;
   thumbnailUrl: string | null;
   templateId: string | null;
+  /** design HQ chose for this post; null = the standard look */
+  template: RenderTemplate | null;
   captionVariants: CaptionVariants;
   aiLabeled: boolean;
   mcmcCertified: boolean;
@@ -102,6 +104,8 @@ export interface FeedItem {
   personalizedUrl: string | null;
   /** cached personalized video render (webm/mp4), if captured on web */
   personalizedVideoUrl: string | null;
+  /** the party leader's photo for the banners; null until HQ uploads one */
+  leaderPhotoUrl: string | null;
   /** seconds; only for type=video */
   videoDurationSec: number | null;
   isNew: boolean;
@@ -131,6 +135,7 @@ export interface ShareResult {
   shareEventId: string;
   /** the unique tracked link to place in the caption */
   trackedLink: string;
+  title: string;
   caption: string;
   /** base points already credited for this creative (0 until a share is confirmed) */
   basePointsAwarded: number;
@@ -138,6 +143,12 @@ export interface ShareResult {
   personalizedUrl: string | null;
   /** original creative media — the share fallback when no render exists */
   mediaUrl: string;
+  /** the party leader's photo for the banners; null until HQ uploads one */
+  leaderPhotoUrl: string | null;
+  /** cover picture of a video */
+  thumbnailUrl: string | null;
+  /** design HQ chose for this post; null = the standard look */
+  template: RenderTemplate | null;
   /** 'image' | 'video' — drives on-device banner compositing logic */
   type: CreativeType;
 }

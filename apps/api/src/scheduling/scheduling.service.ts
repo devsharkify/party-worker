@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { ComplianceService } from "../compliance/compliance.service";
 import { CreativesService } from "../creatives/creatives.service";
 
 /** Shape returned by the schedule/unschedule endpoints. */
@@ -39,6 +40,7 @@ export class SchedulingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly creatives: CreativesService,
+    private readonly compliance: ComplianceService,
   ) {}
 
   /** Schedule a creative to auto-publish at a future ISO instant. */
@@ -52,6 +54,8 @@ export class SchedulingService {
     }
     const existing = await this.prisma.creative.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Creative not found");
+    // Refuse now rather than accept a schedule that would silently never publish.
+    this.compliance.assertPublishable(existing);
 
     const updated = await this.prisma.creative.update({
       where: { id },

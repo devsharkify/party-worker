@@ -84,7 +84,7 @@ ${image ? `<meta name="twitter:image" content="${image}">` : ""}
 ${image ? `<img src="${image}" alt="">` : ""}
 <h1>${title}</h1>
 <p>${summary}</p>
-${item.sourceUrl ? `<a class="src" href="${escapeHtml(item.sourceUrl)}">Read original source →</a>` : ""}
+${item.sourceUrl && /^https?:\/\//i.test(item.sourceUrl) ? `<a class="src" href="${escapeHtml(item.sourceUrl)}">Read original source →</a>` : ""}
 </body>
 </html>`);
   }

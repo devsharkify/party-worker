@@ -12,12 +12,13 @@ import {
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../src/auth/auth-context";
+import { toast } from "sonner-native";
+import { ScreenHeader } from "../src/components/ScreenHeader";
+import { saveOrQueue } from "../src/lib/outbox";
 import { colors, fontFamily, lh, radius, shadow } from "../src/theme";
 
 export default function VoterConnect() {
   const router = useRouter();
-  const { api } = useAuth();
   const { i18n } = useTranslation();
   const lang = i18n.language as "te" | "en";
 
@@ -27,17 +28,24 @@ export default function VoterConnect() {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [onPhone, setOnPhone] = useState(false);
 
   async function submit() {
     if (!name.trim() || busy) return;
     setBusy(true);
+    setDone(false);
     try {
-      await api("/contacts", {
-        method: "POST",
-        body: JSON.stringify({ name: name.trim(), phone: phone.trim() || undefined, address: address.trim() || undefined, notes: notes.trim() || undefined }),
+      const res = await saveOrQueue("POST", "/contacts", {
+        name: name.trim(),
+        phone: phone.trim() || undefined,
+        address: address.trim() || undefined,
+        notes: notes.trim() || undefined,
       });
+      setOnPhone(res.queued);
       setDone(true);
       setName(""); setPhone(""); setAddress(""); setNotes("");
+    } catch (e) {
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -52,19 +60,15 @@ export default function VoterConnect() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       <ScrollView style={st.fill} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
         {done && (
           <View style={st.successBanner}>
             <Text style={st.successText}>
-              {lang === "te" ? "✓ నమోదు అయింది! +5 పాయింట్లు సంపాదించారు" : "✓ Registered! +5 pts earned"}
+              {onPhone
+                ? lang === "te" ? "✓ ఫోన్‌లో భద్రపరిచాం. సిగ్నల్ రాగానే పంపిస్తాం." : "✓ Saved on this phone. It will be sent when the signal returns."
+                : lang === "te" ? "✓ నమోదు అయింది! +5 పాయింట్లు సంపాదించారు" : "✓ Registered! +5 pts earned"}
             </Text>
           </View>
         )}
@@ -127,12 +131,6 @@ export default function VoterConnect() {
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
   content: { padding: 20, gap: 4 },
   successBanner: { backgroundColor: "#166534", borderRadius: radius.lg, padding: 14, marginBottom: 16 },
   successText: { color: "#bbf7d0", fontWeight: "700", fontFamily, lineHeight: lh(14) },

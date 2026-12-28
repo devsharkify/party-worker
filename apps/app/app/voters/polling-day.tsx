@@ -12,7 +12,9 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
+import { saveVoterEdit } from "../../src/lib/voter-edits";
 import { StateView } from "../../src/components/StateView";
 import { RowSkeleton, SkeletonBlock } from "../../src/components/Skeleton";
 import { colors, fontFamily, lh, radius, shadow } from "../../src/theme";
@@ -39,7 +41,7 @@ export default function PollingDayScreen() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const params = useLocalSearchParams<{ orgUnitId?: string; name?: string }>();
 
   const [unit, setUnit] = useState<{ id: string; name: string } | null>(
@@ -167,10 +169,7 @@ export default function PollingDayScreen() {
     setItems((prev) => prev.map((it) => (it.id === v.id ? { ...it, isVoted: next } : it)));
     setTurnoutVoted((c) => Math.max(0, c + (next ? 1 : -1)));
     try {
-      await api<Voter>(`/voters/detail/${v.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isVoted: next }),
-      });
+      await saveVoterEdit(v, { isVoted: next });
     } catch (e) {
       setItems((prev) => prev.map((it) => (it.id === v.id ? { ...it, isVoted: v.isVoted } : it)));
       setTurnoutVoted((c) => Math.max(0, c + (next ? -1 : 1)));
@@ -191,13 +190,7 @@ export default function PollingDayScreen() {
   if (!unit) {
     return (
       <View style={st.fill}>
-        <View style={st.header}>
-          <Pressable onPress={() => router.back()} hitSlop={12}>
-            <Feather name="arrow-left" size={22} color={colors.text} />
-          </Pressable>
-          <Text style={st.headerTitle}>{title}</Text>
-          <View style={{ width: 22 }} />
-        </View>
+        <ScreenHeader title={title} />
 
         {pickerLoading ? (
           <View style={{ padding: 20 }}>
@@ -265,15 +258,7 @@ export default function PollingDayScreen() {
   // ---- Turnout marking list ----------------------------------------------
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       {/* Sticky turnout strip */}
       <View style={st.turnoutBar}>
@@ -425,15 +410,6 @@ const VOTED_TINT = "#EAF5EC";
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12,
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: {
-    flex: 1, textAlign: "center",
-    fontSize: 17, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(17),
-  },
 
   pickerHint: {
     fontSize: 14, fontWeight: "700", color: colors.textMuted, fontFamily, lineHeight: lh(14),

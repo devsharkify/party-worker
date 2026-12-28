@@ -42,6 +42,8 @@ import { CanvassRoutesModule } from "./canvass-routes/canvass-routes.module";
 import { WaGroupsModule } from "./wagroups/wagroups.module";
 import { VoterContactsModule } from "./voter-contacts/voter-contacts.module";
 import { VotersModule } from "./voters/voters.module";
+import { VoterToolsModule } from "./voter-tools/voter-tools.module";
+import { UploadsModule } from "./uploads/uploads.module";
 import { FieldModule } from "./field/field.module";
 import { PannaModule } from "./panna/panna.module";
 import { BoothHealthModule } from "./booth-health/booth-health.module";
@@ -93,6 +95,8 @@ import { AppController } from "./app.controller";
     WaGroupsModule,
     VoterContactsModule,
     VotersModule,
+    VoterToolsModule,
+    UploadsModule,
     FieldModule,
     PannaModule,
     BoothHealthModule,

@@ -12,8 +12,11 @@ import type {
 import { SCORING } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
+import { Prisma } from "@prisma/client";
 import { PushService } from "../push/push.service";
-import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
+import { OrgService } from "../org/org.service";
+import type { AuthUser } from "../auth/auth.types";
+import { isOwnMedia, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 
 /** Points credited for a QR-verified event check-in (single source of truth in @pw/shared). */
 const CHECKIN_POINTS = SCORING.EVENT_CHECKIN;
@@ -39,13 +42,19 @@ export class EventsService {
     private readonly scoring: ScoringService,
     private readonly push: PushService,
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly org: OrgService,
   ) {}
 
   /** Upcoming events (from yesterday onwards) with the viewer's RSVP + check-in state. */
-  async listUpcoming(userId: string): Promise<EventItem[]> {
+  async listUpcoming(actor: AuthUser): Promise<EventItem[]> {
+    const userId = actor.id;
+    const unitIds = await this.org.visibleUnitIds(actor);
     const since = new Date(Date.now() - 24 * 3600_000);
     const events = await this.prisma.event.findMany({
-      where: { startsAt: { gte: since } },
+      where: {
+        startsAt: { gte: since },
+        ...(unitIds ? { OR: [{ orgUnitId: null }, { orgUnitId: { in: unitIds } }] } : {}),
+      },
       orderBy: { startsAt: "asc" },
       include: {
         rsvps: { where: { userId }, select: { id: true, status: true } },
@@ -152,8 +161,10 @@ export class EventsService {
   }
 
   /** Upsert the viewer's RSVP for an event. */
-  async rsvp(userId: string, eventId: string, status: RsvpStatus): Promise<RsvpResult> {
-    await this.prisma.event.findUniqueOrThrow({ where: { id: eventId } });
+  async rsvp(actor: AuthUser, eventId: string, status: RsvpStatus): Promise<RsvpResult> {
+    const userId = actor.id;
+    const event = await this.prisma.event.findUniqueOrThrow({ where: { id: eventId } });
+    await this.org.assertCanSee(actor, event.orgUnitId);
     await this.prisma.rsvp.upsert({
       where: { eventId_userId: { eventId, userId } },
       create: { eventId, userId, status },
@@ -164,14 +175,20 @@ export class EventsService {
 
   /** Verify the QR token, create an idempotent check-in, and award points once. */
   async checkIn(
-    userId: string,
+    actor: AuthUser,
     eventId: string,
     qrToken: string,
     userLat?: number,
     userLng?: number,
     photoKey?: string,
   ): Promise<CheckInResult> {
+    const userId = actor.id;
     const event = await this.prisma.event.findUniqueOrThrow({ where: { id: eventId } });
+    await this.org.assertCanSee(actor, event.orgUnitId);
+    // Check-in photos end up in a public news post, so only our own uploads qualify.
+    if (photoKey && !isOwnMedia(this.storage, photoKey)) {
+      throw new BadRequestException("Upload the photo in the app first.");
+    }
     if (qrToken !== event.qrToken) {
       throw new BadRequestException("Invalid check-in token");
     }
@@ -198,16 +215,25 @@ export class EventsService {
       return { checkedIn: true, pointsAwarded: 0 };
     }
 
-    await this.prisma.checkIn.create({
-      data: {
-        eventId,
-        userId,
-        lat: userLat ?? event.lat,
-        lng: userLng ?? event.lng,
-        verified,
-        photoKey: photoKey ?? null,
-      },
-    });
+    try {
+      await this.prisma.checkIn.create({
+        data: {
+          eventId,
+          userId,
+          // The worker's own position only: never copy the venue's in its place.
+          lat: userLat ?? null,
+          lng: userLng ?? null,
+          verified,
+          photoKey: photoKey ?? null,
+        },
+      });
+    } catch (e) {
+      // A double tap: the other request already created the check-in.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        return { checkedIn: true, pointsAwarded: 0 };
+      }
+      throw e;
+    }
     const award = await this.scoring.award(userId, "event_checkin", CHECKIN_POINTS, { eventId });
 
     // Fire-and-forget collage: if 3+ photo check-ins exist and not posted yet, create a news item.
@@ -246,12 +272,14 @@ export class EventsService {
   }
 
   /** Leader/admin: who checked in to an event, with geo-verification flag. */
-  async getAttendance(eventId: string): Promise<AttendanceRow[]> {
+  async getAttendance(actor: AuthUser, eventId: string): Promise<AttendanceRow[]> {
     const event = await this.prisma.event.findUnique({ where: { id: eventId } });
     if (!event) throw new NotFoundException("Event not found");
+    await this.org.assertCanSee(actor, event.orgUnitId);
+    const unitIds = await this.org.managedUnitIds(actor);
 
     const checkIns = await this.prisma.checkIn.findMany({
-      where: { eventId },
+      where: { eventId, ...(unitIds ? { user: { orgUnitId: { in: unitIds } } } : {}) },
       orderBy: { createdAt: "asc" },
       include: { user: { select: { id: true, name: true, photoUrl: true } } },
     });

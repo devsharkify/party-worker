@@ -24,6 +24,8 @@ import {
   type UpdateGrievanceStatusDto,
 } from "@pw/shared";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { CurrentUser } from "../auth/current-user.decorator";
+import type { AuthUser } from "../auth/auth.types";
 import { RolesGuard } from "../auth/roles.guard";
 import { Roles } from "../auth/roles.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -40,6 +42,11 @@ export class AdminController {
   @Get("stats")
   stats(): Promise<AdminStats> {
     return this.admin.getStats();
+  }
+
+  @Get("canvassing/stats")
+  canvassingStats() {
+    return this.admin.canvassingStats();
   }
 
   @Get("grievances")
@@ -84,10 +91,11 @@ export class AdminController {
   /** Update a user's role, orgUnit, name, or designation */
   @Patch("users/:id")
   updateUser(
+    @CurrentUser() actor: AuthUser,
     @Param("id") id: string,
     @Body(new ZodValidationPipe(adminUpdateUserSchema)) dto: AdminUpdateUserDto,
   ): Promise<AdminUserRow> {
-    return this.admin.updateUser(id, dto);
+    return this.admin.updateUser(actor, id, dto);
   }
 
   /** Create a news item */

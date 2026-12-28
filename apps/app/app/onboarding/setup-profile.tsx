@@ -96,6 +96,7 @@ function PickerModal({
 
 export default function SetupProfile() {
   const { t, i18n } = useTranslation();
+  const te = i18n.language === "te";
   const { user, api, setUser } = useAuth();
   const router = useRouter();
 
@@ -146,14 +147,14 @@ export default function SetupProfile() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView contentContainerStyle={st.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={st.titleTe}>{t("onboarding.setupProfileTitleTe")}</Text>
-          <Text style={st.titleEn}>{t("onboarding.setupProfileTitle")}</Text>
+          <Text style={st.titleMain}>{t(te ? "onboarding.setupProfileTitleTe" : "onboarding.setupProfileTitle")}</Text>
+          <Text style={st.titleOther}>{t(te ? "onboarding.setupProfileTitle" : "onboarding.setupProfileTitleTe")}</Text>
 
           <View style={st.card}>
             {/* Language toggle */}
             <Text style={st.label}>{t("onboarding.languageLabel")}</Text>
             <View style={st.langRow}>
-              {(["te", "en"] as const).map((l) => (
+              {(["en", "te"] as const).map((l) => (
                 <Pressable
                   key={l}
                   onPress={() => setLanguage(l)}
@@ -199,6 +200,7 @@ export default function SetupProfile() {
             <Pressable
               style={({ pressed }) => [
                 st.select,
+                { marginBottom: 20 },
                 !constituency && { opacity: 0.5 },
                 pressed && constituency && { opacity: 0.75 },
               ]}
@@ -256,7 +258,7 @@ const st = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
-  titleTe: {
+  titleMain: {
     fontSize: 28,
     fontWeight: fontWeight.heavy,
     color: colors.primary,
@@ -265,7 +267,7 @@ const st = StyleSheet.create({
     fontFamily,
     lineHeight: lh(28),
   },
-  titleEn: {
+  titleOther: {
     fontSize: 16,
     fontWeight: fontWeight.semibold,
     color: colors.textMuted,

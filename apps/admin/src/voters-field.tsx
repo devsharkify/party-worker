@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, SkeletonRow, useToast } from "./ui";
+import { LoadError } from "./load-error";
 import { type ApiFn, type FieldTeamMember, formatDateTime } from "./voters-shared";
 
 const FIELD_REFRESH_MS = 30_000;
@@ -52,6 +53,7 @@ export function VoterFieldTab({ api }: { api: ApiFn }) {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [loadError, setLoadError] = useState<string>();
   const seq = useRef(0);
 
   const load = useCallback(
@@ -63,6 +65,7 @@ export function VoterFieldTab({ api }: { api: ApiFn }) {
         if (seq.current !== mySeq) return;
         setTeam(res);
         setRefreshFailed(false);
+        setLoadError(undefined);
         setNow(Date.now());
       } catch (e) {
         if (seq.current !== mySeq) return;
@@ -71,6 +74,7 @@ export function VoterFieldTab({ api }: { api: ApiFn }) {
           setRefreshFailed(true);
         } else {
           setTeam([]);
+          setLoadError((e as Error).message);
           toast(`Failed to load field team: ${(e as Error).message}`, "error");
         }
       } finally {
@@ -128,8 +132,14 @@ export function VoterFieldTab({ api }: { api: ApiFn }) {
         ) : null}
       </div>
 
+      {(team?.length ?? 0) >= 500 ? (
+        <p className="text-sm font-semibold text-amber-600">Showing the first 500 members.</p>
+      ) : null}
+
       {/* Table */}
-      {loading && !team ? (
+      {loadError ? (
+        <LoadError message={loadError} onRetry={() => void load(false)} />
+      ) : loading && !team ? (
         <div className="space-y-3">
           {[0, 1, 2, 3].map((i) => (
             <SkeletonRow key={i} />
@@ -150,7 +160,7 @@ export function VoterFieldTab({ api }: { api: ApiFn }) {
           <div className="overflow-x-auto">
             <table className={`w-full text-sm ${loading ? "opacity-60" : ""}`}>
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                   <th className="px-3 py-3" aria-label="Status" />
                   <th className="px-3 py-3">Name</th>
                   <th className="px-3 py-3">Role</th>

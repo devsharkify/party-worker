@@ -3,6 +3,7 @@ import { Image } from "expo-image";
 import { Stack, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
 import { useApi } from "../src/hooks";
 import { StateView } from "../src/components/StateView";
 import { SkeletonBlock } from "../src/components/Skeleton";
@@ -36,6 +37,9 @@ const L = {
   share: { te: "షేర్", en: "Share" },
   loadFail: { te: "మీ వీడియోలు లోడ్ కాలేదు", en: "Couldn\u2019t load your videos" },
   retry: { te: "మళ్లీ ప్రయత్నించండి", en: "Retry" },
+  saved: { te: "గ్యాలరీలో సేవ్ అయింది ✓", en: "Saved to gallery ✓" },
+  saveFailed: { te: "సేవ్ విఫలమైంది", en: "Save failed" },
+  permission: { te: "గ్యాలరీ అనుమతి లేదు", en: "Gallery permission denied" },
   emptyTitle: { te: "ఇంకా వ్యక్తిగత కంటెంట్ లేదు", en: "No personalised content yet" },
   emptyMsg: {
     te: "ఫీడ్‌లో ఏదైనా పోస్టర్ నొక్కి వ్యక్తిగతీకరించండి — అది ఇక్కడ కనిపిస్తుంది.",
@@ -43,8 +47,25 @@ const L = {
   },
 };
 
-function downloadUrl(url: string, filename: string) {
-  if (Platform.OS !== "web") return;
+async function downloadUrl(url: string, filename: string, lang: "te" | "en") {
+  if (Platform.OS !== "web") {
+    try {
+      const MediaLibrary = await import("expo-media-library");
+      const FileSystem = await import("expo-file-system/legacy");
+      const { status } = await MediaLibrary.requestPermissionsAsync();
+      if (status !== "granted") {
+        toast.error(L.permission[lang]);
+        return;
+      }
+      const res = await FileSystem.downloadAsync(url, `${FileSystem.cacheDirectory}${filename}`);
+      if (res.status >= 400) throw new Error(`HTTP ${res.status}`);
+      await MediaLibrary.saveToLibraryAsync(res.uri);
+      toast.success(L.saved[lang]);
+    } catch {
+      toast.error(L.saveFailed[lang]);
+    }
+    return;
+  }
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
@@ -88,7 +109,7 @@ function RenderCard({ item, onShare, lang }: { item: MyRender; onShare: () => vo
 
         <View style={st.actions}>
           <Pressable
-            onPress={() => downloadUrl(downloadSrc, `mytrs-${item.creativeId}.${ext}`)}
+            onPress={() => void downloadUrl(downloadSrc, `mytrs-${item.creativeId}.${ext}`, lang)}
             style={({ pressed }) => [st.actionBtn, st.downloadBtn, pressed && { opacity: 0.75 }]}
           >
             <Feather name="download" size={14} color="#fff" />
@@ -110,7 +131,7 @@ function RenderCard({ item, onShare, lang }: { item: MyRender; onShare: () => vo
 export default function MyVideos() {
   const router = useRouter();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const { data, loading, refreshing, error, reload, refresh } = useApi<MyRender[]>("/feed/renders/mine");
 
   const items = data ?? [];
@@ -121,9 +142,6 @@ export default function MyVideos() {
         options={{
           headerShown: true,
           title: L.title[lang],
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: "#fff",
-          headerTitleStyle: { fontWeight: fontWeight.bold, fontFamily: fontFamily, fontSize: 17 },
         }}
       />
       <View style={st.fill}>
@@ -172,7 +190,7 @@ export default function MyVideos() {
 }
 
 const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.cardMuted },
+  fill: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 14, paddingBottom: 40, gap: 14 },
   heading: {
     color: colors.textMuted,
@@ -218,7 +236,7 @@ const st = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
   },
-  personalizedBadgeText: { color: "#fff", fontSize: 9, fontWeight: fontWeight.bold, fontFamily: fontFamily, lineHeight: lh(9) },
+  personalizedBadgeText: { color: "#fff", fontSize: 12, fontWeight: fontWeight.bold, fontFamily: fontFamily, lineHeight: lh(12) },
   info: { flex: 1, padding: 12, justifyContent: "space-between" },
   cardTitle: { color: colors.text, fontSize: 14, fontWeight: fontWeight.semibold, lineHeight: 20, fontFamily: fontFamily },
   cardTime: { color: colors.textMuted, fontSize: 12, marginTop: 4, fontFamily: fontFamily, lineHeight: lh(12) },

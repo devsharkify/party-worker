@@ -1,21 +1,19 @@
 import React from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { Redirect, Tabs } from "expo-router";
 import { useTranslation } from "react-i18next";
 import {
+  type Icon as PhosphorIcon,
   HouseLine,
-  ShareNetwork,
   Trophy,
   Users,
-  UserCircle,
   Calendar,
   Newspaper,
-  Bell,
-  Megaphone,
 } from "phosphor-react-native";
 import { useAuth } from "../../src/auth/auth-context";
 import { DrawerProvider } from "../../src/context/drawer-context";
 import { AppHeader } from "../../src/components/AppHeader";
+import { GlassBackground, TAB_BAR_HEIGHT, TAB_BAR_RADIUS, useTabBarOffset } from "../../src/components/GlassTabBar";
 import { AppDrawer } from "../../src/components/AppDrawer";
 import { colors, fontFamily } from "../../src/theme";
 
@@ -25,9 +23,20 @@ function makeHeader(title: string) {
   };
 }
 
+function TabIcon({ icon: Icon, focused, color }: { icon: PhosphorIcon; focused: boolean; color: string }) {
+  return <Icon weight={focused ? "fill" : "regular"} size={24} color={color} />;
+}
+
+/** Dark enough to read when a navy card passes under the glass. */
+const INACTIVE = "#3F485E";
+const MAX_BAR_WIDTH = 460;
+
 export default function TabsLayout() {
   const { t, i18n } = useTranslation();
   const { user, loading } = useAuth();
+  const offset = useTabBarOffset();
+  const { width } = useWindowDimensions();
+  const side = Math.max(12, (width - MAX_BAR_WIDTH) / 2);
 
   if (!loading && !user) return <Redirect href="/login" />;
 
@@ -39,32 +48,43 @@ export default function TabsLayout() {
         <Tabs
           screenOptions={{
             headerShown: true,
-            tabBarActiveTintColor: colors.gold,
-            tabBarInactiveTintColor: "#94a3b8",
+            tabBarActiveTintColor: colors.primary,
+            tabBarInactiveTintColor: INACTIVE,
+            tabBarActiveBackgroundColor: "rgba(26, 53, 128, 0.12)",
+            sceneStyle: { backgroundColor: colors.bg },
+            tabBarBackground: () => <GlassBackground />,
+            tabBarLabelPosition: "below-icon",
+            tabBarHideOnKeyboard: true,
             tabBarStyle: {
-              backgroundColor: "#FFFFFF",
-              borderTopColor: colors.gold,
-              borderTopWidth: 2,
-              shadowColor: colors.gold,
-              shadowOpacity: 0.12,
-              shadowRadius: 8,
-              shadowOffset: { width: 0, height: -2 },
-              elevation: 8,
-              height: 64,
-              paddingBottom: 8,
-              paddingTop: 6,
+              position: "absolute",
+              bottom: offset,
+              marginHorizontal: side,
+              height: TAB_BAR_HEIGHT,
+              paddingTop: 0,
+              paddingBottom: 0,
+              paddingHorizontal: 6,
+              backgroundColor: "transparent",
+              borderTopWidth: 0,
+              elevation: 0,
             },
-            tabBarLabelStyle: { fontSize: 11, fontWeight: "700", fontFamily, lineHeight: 16, height: 17 },
-            tabBarIconStyle: { marginBottom: 0 },
+            tabBarItemStyle: {
+              marginVertical: 6,
+              paddingVertical: 0,
+              paddingHorizontal: 0,
+              borderRadius: TAB_BAR_RADIUS - 6,
+              overflow: "hidden",
+            },
+            tabBarIconStyle: { height: 25 },
+            tabBarLabelStyle: { fontSize: 12, fontWeight: "600", fontFamily, lineHeight: 18, height: 19 },
           }}
         >
-          {/* ── 5 visible tabs ── */}
+          {/* ── The same 5 tabs for every role; role-only pages live in the drawer ── */}
           <Tabs.Screen
             name="feed"
             options={{
               title: t("feed.title"),
               tabBarIcon: ({ focused, color }) => (
-                <ShareNetwork weight={focused ? "duotone" : "regular"} size={24} color={color} />
+                <TabIcon icon={HouseLine} focused={focused} color={color} />
               ),
               header: makeHeader(t("feed.title")),
             }}
@@ -74,7 +94,7 @@ export default function TabsLayout() {
             options={{
               title: lang === "te" ? "వార్తలు" : "News",
               tabBarIcon: ({ focused, color }) => (
-                <Newspaper weight={focused ? "duotone" : "regular"} size={24} color={color} />
+                <TabIcon icon={Newspaper} focused={focused} color={color} />
               ),
               header: makeHeader(lang === "te" ? "వార్తలు" : "News"),
             }}
@@ -84,7 +104,7 @@ export default function TabsLayout() {
             options={{
               title: t("events.title"),
               tabBarIcon: ({ focused, color }) => (
-                <Calendar weight={focused ? "duotone" : "regular"} size={24} color={color} />
+                <TabIcon icon={Calendar} focused={focused} color={color} />
               ),
               header: makeHeader(t("events.title")),
             }}
@@ -93,25 +113,34 @@ export default function TabsLayout() {
             name="leaderboard"
             options={{
               title: t("leaderboard.title"),
+              // The full word does not fit on a small phone.
+              tabBarLabel: lang === "te" ? "ర్యాంక్" : "Rank",
               tabBarIcon: ({ focused, color }) => (
-                <Trophy weight={focused ? "duotone" : "regular"} size={24} color={color} />
+                <TabIcon icon={Trophy} focused={focused} color={color} />
               ),
               header: makeHeader(t("leaderboard.title")),
             }}
           />
           <Tabs.Screen
-            name="team"
+            name="panna"
             options={{
-              title: lang === "te" ? "నా బృందం" : "My Team",
+              title: lang === "te" ? "నా ఓటర్లు" : "My Voters",
+              tabBarLabel: lang === "te" ? "ఓటర్లు" : "Voters",
               tabBarIcon: ({ focused, color }) => (
-                <Users weight={focused ? "duotone" : "regular"} size={24} color={color} />
+                <TabIcon icon={Users} focused={focused} color={color} />
               ),
-              header: makeHeader(lang === "te" ? "నా బృందం" : "My Team"),
-              href: user?.isLeader ? undefined : null,
+              header: makeHeader(lang === "te" ? "నా ఓటర్లు" : "My Voters"),
             }}
           />
 
           {/* ── Hidden from tab bar — accessible via drawer ── */}
+          <Tabs.Screen
+            name="team"
+            options={{
+              href: null,
+              header: makeHeader(lang === "te" ? "నా బృందం" : "My Team"),
+            }}
+          />
           <Tabs.Screen
             name="updates"
             options={{

@@ -12,21 +12,34 @@ import {
   type ScoreReason,
   type ScoreSummary,
 } from "@pw/shared";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
 import { PushService } from "../push/push.service";
 
-function mondayOf(date = new Date()): Date {
-  const d = new Date(date);
-  const day = (d.getUTCDay() + 6) % 7; // Monday=0
-  d.setUTCDate(d.getUTCDate() - day);
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
+const IST_OFFSET_MS = 5.5 * 3600_000;
+
+/** Monday 00:00 IST of the current league week (the weekly reset runs in IST). */
+export function mondayOf(date = new Date()): Date {
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  const day = (ist.getUTCDay() + 6) % 7; // Monday=0
+  ist.setUTCDate(ist.getUTCDate() - day);
+  ist.setUTCHours(0, 0, 0, 0);
+  return new Date(ist.getTime() - IST_OFFSET_MS);
 }
+
+/** Entries that are bookkeeping, not something the worker did. */
+const NON_ACTIVITY_REASONS: ScoreReason[] = [
+  "decay",
+  "streak",
+  "fraud_reversal",
+  "league_promote",
+  "league_demote",
+];
 
 /** IST (UTC+5:30, no DST) calendar-day key — streaks follow the worker's day. */
 function istDayKey(d: Date): string {
-  return new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  return new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 export interface AwardResult {
@@ -54,17 +67,60 @@ export class ScoringService {
     points: number,
     meta?: Record<string, unknown>,
   ): Promise<AwardResult> {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    return this.prisma.$transaction((tx) => this.awardInTx(tx, userId, reason, points, meta));
+  }
+
+  /**
+   * Award only if this worker was never paid for the same reason and meta value.
+   * The check runs under the worker's row lock, so parallel requests pay once.
+   * Returns null when it was already paid.
+   */
+  async awardOnce(
+    userId: string,
+    reason: ScoreReason,
+    points: number,
+    key: { field: string; value: string },
+  ): Promise<AwardResult | null> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      const paid = await tx.scoreEntry.findFirst({
+        where: { userId, reason, meta: { path: [key.field], equals: key.value } },
+        select: { id: true },
+      });
+      if (paid) return null;
+      return this.awardInTx(tx, userId, reason, points, { [key.field]: key.value });
+    });
+  }
+
+  private async awardInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    reason: ScoreReason,
+    points: number,
+    meta?: Record<string, unknown>,
+  ): Promise<AwardResult> {
+    // Lock the row: totals are computed from what we read, so two awards at the
+    // same moment would otherwise overwrite each other and lose points.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    const isActivity = points > 0 && !NON_ACTIVITY_REASONS.includes(reason);
 
     // Streak maintenance: the first POSITIVE activity of each IST day extends
     // (or restarts) the streak. The bonus rewards CONTINUING a streak (day 2+).
     // Decay/streak/fraud entries are bookkeeping, not worker activity.
     let streakDays = user.streakDays ?? 0;
     let streakBonus = 0;
-    if (reason !== "decay" && reason !== "streak" && reason !== "fraud_reversal" && points > 0) {
+    if (isActivity) {
       const now = new Date();
       const today = istDayKey(now);
-      const prevKey = user.lastActiveAt ? istDayKey(user.lastActiveAt) : null;
+      // Measured from the last scored activity, not lastActiveAt: signing in also
+      // touches lastActiveAt, which used to swallow that day's streak.
+      const last = await tx.scoreEntry.findFirst({
+        where: { userId, points: { gt: 0 }, reason: { notIn: NON_ACTIVITY_REASONS } },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      const prevKey = last ? istDayKey(last.createdAt) : null;
       if (prevKey !== today) {
         const yesterday = istDayKey(new Date(now.getTime() - 24 * 3600_000));
         streakDays = prevKey === yesterday ? streakDays + 1 : 1;
@@ -78,43 +134,39 @@ export class ScoringService {
     const newWeekly = Math.max(0, user.weeklyLeaguePoints + weeklyDelta + streakBonus);
     const tier = tierForReputation(newLifetime);
 
-    const ops = [
-      this.prisma.user.update({
-        where: { id: userId },
-        data: {
-          lifetimeReputation: newLifetime,
-          weeklyLeaguePoints: newWeekly,
-          tier,
-          lastActiveAt: new Date(),
-          streakDays,
-        },
-      }),
-      this.prisma.scoreEntry.create({
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        lifetimeReputation: newLifetime,
+        weeklyLeaguePoints: newWeekly,
+        tier,
+        // Penalties must not make an idle worker look active.
+        ...(isActivity ? { lastActiveAt: new Date() } : {}),
+        streakDays,
+      },
+    });
+    await tx.scoreEntry.create({
+      data: {
+        userId,
+        reason,
+        points,
+        weeklyDelta,
+        lifetimeDelta,
+        meta: (meta ?? undefined) as any,
+      },
+    });
+    if (streakBonus > 0) {
+      await tx.scoreEntry.create({
         data: {
           userId,
-          reason,
-          points,
-          weeklyDelta,
-          lifetimeDelta,
-          meta: (meta ?? undefined) as any,
+          reason: "streak",
+          points: streakBonus,
+          weeklyDelta: streakBonus,
+          lifetimeDelta: streakBonus,
+          meta: { streakDays } as any,
         },
-      }),
-    ];
-    if (streakBonus > 0) {
-      ops.push(
-        this.prisma.scoreEntry.create({
-          data: {
-            userId,
-            reason: "streak",
-            points: streakBonus,
-            weeklyDelta: streakBonus,
-            lifetimeDelta: streakBonus,
-            meta: { streakDays } as any,
-          },
-        }),
-      );
+      });
     }
-    await this.prisma.$transaction(ops);
 
     return { pointsAwarded: points, lifetimeReputation: newLifetime, weeklyLeaguePoints: newWeekly, tier };
   }
@@ -254,7 +306,9 @@ export class ScoringService {
           b.lifetimeReputation - a.lifetimeReputation,
       );
       const pool = cohort.slice(0, POOL.SIZE);
-      if (pool.length === 0) continue;
+      // Nobody scored: the week was already settled (or idle). Without this, running
+      // the rollover twice would demote the same people again.
+      if (pool.length === 0 || pool[0]!.weeklyLeaguePoints <= 0) continue;
 
       if (t < ORDER.length - 1) {
         for (const u of pool.slice(0, POOL.PROMOTE_TOP)) {
@@ -302,8 +356,9 @@ export class ScoringService {
 
   /**
    * Decay lifetimeReputation for users inactive > INACTIVE_DAYS. Reduction uses
-   * the shared applyDecay() weighted by whole weeks inactive; tier is recomputed
-   * and a 'decay' ScoreEntry is recorded. Returns how many users were adjusted.
+   * the shared applyDecay() for the whole weeks inactive that have NOT been charged
+   * yet (this runs every 6 hours, so each week must be applied exactly once). The
+   * running total is kept in the 'decay' ScoreEntry meta. Returns users adjusted.
    */
   async applyDecayForInactive(): Promise<{ affected: number }> {
     const INACTIVE_DAYS = 7;
@@ -315,34 +370,31 @@ export class ScoringService {
       select: { id: true, lifetimeReputation: true, lastActiveAt: true, tier: true },
     });
 
+    const decayEntries = await this.prisma.scoreEntry.findMany({
+      where: { reason: "decay", userId: { in: stale.map((u) => u.id) } },
+      orderBy: { createdAt: "asc" },
+      select: { userId: true, createdAt: true, meta: true },
+    });
+    const latestDecay = new Map(decayEntries.map((e) => [e.userId, e]));
+
     let affected = 0;
     for (const u of stale) {
       const lastActive = u.lastActiveAt ?? cutoff;
       const inactiveWeeks = Math.floor((Date.now() - lastActive.getTime()) / (7 * DAY_MS));
-      if (inactiveWeeks <= 0) continue;
+      const last = latestDecay.get(u.id);
+      const chargedWeeks =
+        last && last.createdAt > lastActive
+          ? Number((last.meta as { inactiveWeeks?: number } | null)?.inactiveWeeks ?? 0)
+          : 0;
+      const dueWeeks = inactiveWeeks - chargedWeeks;
+      if (dueWeeks <= 0) continue;
 
-      const decayed = applyDecay(u.lifetimeReputation, inactiveWeeks);
+      const decayed = applyDecay(u.lifetimeReputation, dueWeeks);
       const delta = decayed - u.lifetimeReputation; // negative
       if (delta === 0) continue;
 
-      const tier = tierForReputation(decayed);
-      await this.prisma.$transaction([
-        this.prisma.user.update({
-          where: { id: u.id },
-          // lastActiveAt is intentionally NOT touched, so decay doesn't reset inactivity.
-          data: { lifetimeReputation: decayed, tier },
-        }),
-        this.prisma.scoreEntry.create({
-          data: {
-            userId: u.id,
-            reason: "decay",
-            points: delta,
-            weeklyDelta: 0,
-            lifetimeDelta: delta,
-            meta: { inactiveWeeks } as any,
-          },
-        }),
-      ]);
+      // lastActiveAt is intentionally NOT touched, so decay doesn't reset inactivity.
+      await this.award(u.id, "decay", delta, { inactiveWeeks });
       affected += 1;
     }
     return { affected };
@@ -498,7 +550,7 @@ export class ScoringService {
     const sentiment = posPct >= 60 ? "positive 🟢" : posPct >= 40 ? "mixed 🟡" : "challenging 🔴";
 
     const title = `📊 Daily Sentiment Pulse — TRS coverage: ${sentiment}`;
-    const body = `Today's news analysis (${items.length} stories):\n• Positive signals: ${posHits} mentions (${posPct}%)\n• Opposition noise: ${negHits} mentions\n\nKavitha's TRS continues to dominate Telangana political discourse. Stay strong, keep sharing! #TRS #Kavitha`;
+    const body = `Today's news analysis (${items.length} stories):\n• Positive signals: ${posHits} mentions (${posPct}%)\n• Opposition noise: ${negHits} mentions\n\nStay strong, keep sharing! #TRS #Kavitha`;
 
     await this.prisma.newsItem.create({
       data: { handle: "@SentimentPulse", title: title.slice(0, 500), body: body.slice(0, 3000), status: "published", publishedAt: new Date() },
@@ -531,20 +583,32 @@ export class ScoringService {
   }
 
   async postConstituencyFailureReport(): Promise<{ found: number; posted: number }> {
-    const constituencies = await this.prisma.orgUnit.findMany({ where: { type: "constituency" }, select: { id: true, name: true } });
+    // Booths hang under mandals, not directly under constituencies, so climb.
+    const units = await this.prisma.orgUnit.findMany({
+      select: { id: true, name: true, type: true, parentId: true },
+    });
+    const constituencies = units.filter((u) => u.type === "constituency");
     if (!constituencies.length) return { found: 0, posted: 0 };
+    const byId = new Map(units.map((u) => [u.id, u]));
+    const boothsByConstituency = new Map<string, string[]>();
+    for (const booth of units.filter((u) => u.type === "booth")) {
+      let cur = booth.parentId ? byId.get(booth.parentId) : undefined;
+      while (cur && cur.type !== "constituency") cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+      if (!cur) continue;
+      boothsByConstituency.set(cur.id, [...(boothsByConstituency.get(cur.id) ?? []), booth.id]);
+    }
 
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3600_000);
     let posted = 0;
     const failing: string[] = [];
 
     for (const c of constituencies) {
-      const booths = await this.prisma.orgUnit.findMany({ where: { type: "booth", parentId: c.id }, select: { id: true } });
+      const booths = boothsByConstituency.get(c.id) ?? [];
       if (!booths.length) continue;
 
       const active = await this.prisma.user.groupBy({
         by: ["orgUnitId"],
-        where: { orgUnitId: { in: booths.map((b) => b.id) }, lastActiveAt: { gte: sevenDaysAgo } },
+        where: { orgUnitId: { in: booths }, lastActiveAt: { gte: sevenDaysAgo } },
       });
       const coveredCount = active.length;
       const coverRate = coveredCount / booths.length;
@@ -553,7 +617,7 @@ export class ScoringService {
 
     if (failing.length > 0) {
       const title = `⚠️ Coverage Alert: ${failing.length} constituencies below 50% booth coverage`;
-      const body = `Units needing urgent worker deployment:\n${failing.slice(0, 20).join("\n")}\n\nAssign workers to uncovered booths before elections. #TRS #KavitihaGarantees`;
+      const body = `Units needing urgent worker deployment:\n${failing.slice(0, 20).join("\n")}\n\nAssign workers to uncovered booths before elections. #TRS #KavithaGuarantees`;
       await this.prisma.newsItem.create({
         data: { handle: "@FieldCommand", title: title.slice(0, 500), body: body.slice(0, 3000), status: "published", publishedAt: new Date() },
       });

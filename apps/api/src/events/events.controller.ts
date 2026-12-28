@@ -27,7 +27,7 @@ export class EventsController {
 
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.events.listUpcoming(user.id);
+    return this.events.listUpcoming(user);
   }
 
   /** Admin: create an event. QR token is generated server-side. */
@@ -64,7 +64,7 @@ export class EventsController {
     @Param("id") id: string,
     @Body(new ZodValidationPipe(rsvpEventSchema)) dto: RsvpEventDto,
   ) {
-    return this.events.rsvp(user.id, id, dto.status);
+    return this.events.rsvp(user, id, dto.status);
   }
 
   @Post(":id/checkin")
@@ -73,14 +73,14 @@ export class EventsController {
     @Param("id") id: string,
     @Body(new ZodValidationPipe(checkInEventSchema)) dto: CheckInEventDto,
   ) {
-    return this.events.checkIn(user.id, id, dto.qrToken, dto.lat, dto.lng, dto.photoKey);
+    return this.events.checkIn(user, id, dto.qrToken, dto.lat, dto.lng, dto.photoKey);
   }
 
   /** Leader/admin: attendance list for an event. */
   @Get(":id/attendance")
   @UseGuards(RolesGuard)
   @Roles("booth_leader", "mandal_leader", "constituency_leader", "district_leader", "state_admin", "hq_admin")
-  getAttendance(@Param("id") id: string) {
-    return this.events.getAttendance(id);
+  getAttendance(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.events.getAttendance(user, id);
   }
 }

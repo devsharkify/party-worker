@@ -4,6 +4,7 @@ import {
   Animated,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -15,23 +16,20 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { captureRef } from "react-native-view-shot";
 import { Feather } from "@expo/vector-icons";
+import type { ShareResult } from "@pw/shared";
 import { useAuth } from "../../src/auth/auth-context";
 import { SkeletonBlock } from "../../src/components/Skeleton";
 import { StateView } from "../../src/components/StateView";
-import { WorkerBanner, type BannerUser } from "../../src/components/WorkerBanner";
-import { compositeVideoWithBanner } from "../../src/lib/composite.video";
+import { videoFrame } from "@pw/shared";
+import { chosenTemplate } from "../../src/components/StylePicker";
+import type { BannerUser } from "../../src/components/WorkerBanner";
+import { Poster } from "../../src/components/Poster";
+import { compositeVideoWithDesign } from "../../src/lib/composite.video";
+import { sendVideoFile } from "../../src/lib/video-upload";
+import { downloadFile, shareFile } from "../../src/lib/web-file";
 import { colors, fontFamily, lh, radius, shadow } from "../../src/theme";
 
-interface ShareResponse {
-  shareEventId: string;
-  trackedLink: string;
-  caption: string;
-  basePointsAwarded: number;
-  personalizedUrl: string | null;
-  mediaUrl: string;
-  type: "image" | "video";
-  deepLinks: Record<string, string>;
-}
+type ShareResponse = ShareResult & { deepLinks: Record<string, string> };
 
 type ShareChannel =
   | "whatsapp_status"
@@ -42,6 +40,8 @@ type ShareChannel =
   | "facebook"
   | "copy_link"
   | "other";
+
+const BANNER_WIDTH = 340;
 
 const L = {
   errorTitle: { te: "షేర్ లింక్ సిద్ధం కాలేదు", en: "Couldn't prepare your share" },
@@ -57,6 +57,7 @@ const L = {
     en: "Points already earned for this poster — share again to grow reach",
   },
   downloadShare: { te: "పోస్టర్ డౌన్‌లోడ్ + క్యాప్షన్ కాపీ", en: "Download poster + copy caption" },
+  downloadVideo: { te: "వీడియో డౌన్‌లోడ్ + క్యాప్షన్ కాపీ", en: "Download video + copy caption" },
   forwardPacks: { te: "ఫార్వర్డ్ పాక్స్", en: "Forward Packs" },
   packFamily: { te: "కుటుంబ గ్రూప్", en: "Family Group" },
   packColony: { te: "కాలనీ గ్రూప్", en: "Colony Group" },
@@ -66,7 +67,7 @@ const L = {
 };
 
 export default function ShareScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, style, size } = useLocalSearchParams<{ id: string; style?: string; size?: string }>();
   const { t, i18n } = useTranslation();
   const lang = i18n.language as "te" | "en";
   const { api, user } = useAuth();
@@ -91,6 +92,7 @@ export default function ShareScreen() {
 
   // Hidden WorkerBanner rendered off-screen for view-shot capture
   const bannerRef = useRef<View>(null);
+  const windowRef = useRef<View>(null);
   // Resolves when the banner's worker photo has painted, so capture waits for
   // the real face instead of snapshotting the placeholder circle.
   const bannerPhotoReadyRef = useRef(false);
@@ -155,7 +157,7 @@ export default function ShareScreen() {
     // Wait for the worker photo to actually paint before capturing — otherwise
     // the burned-in banner shows the navy placeholder, not the face. Capped at
     // 3s so a dead photo URL (or a photoless worker) never hangs the share.
-    const hasPhoto = !!bannerUser?.photoUrl;
+    const hasPhoto = !!(bannerUser?.photoUrl || data?.leaderPhotoUrl);
     if (hasPhoto && !bannerPhotoReadyRef.current) {
       await Promise.race([
         new Promise<void>((resolve) => {
@@ -166,42 +168,20 @@ export default function ShareScreen() {
     }
     // Small settle for layout/paint after load.
     await new Promise((r) => setTimeout(r, 80));
-    // Capture the rich WorkerBanner (logo + name + area + photo) at native 1080x240.
-    const bannerPngUri = await captureRef(bannerRef, {
-      format: "png",
-      quality: 1,
-      width: 1080,
-      height: 240,
-    });
+    // A phone always starts from HQ's clip: a clip made in a browser already has the design in it.
+    const videoUrl = data!.mediaUrl;
+    const design = chosenTemplate(data!.template, style, size);
+    const frame = videoFrame(design);
+    const designPng = await captureRef(bannerRef, { format: "png", quality: 1, width: frame.width, height: frame.height });
+    const windowPng = frame.window
+      ? await captureRef(windowRef, { format: "png", quality: 1, width: frame.window.w, height: frame.window.h })
+      : undefined;
 
     // Burn the banner onto the video ON-DEVICE with ffmpeg-kit — hard
     // requirement: zero server render load. composite.video.native.ts
     // downloads the reel to cache and runs the overlay + libx264 encode
     // locally on the phone. Nothing is uploaded anywhere.
-    const videoUrl = data!.personalizedUrl ?? data!.mediaUrl;
-    return compositeVideoWithBanner(videoUrl, bannerPngUri, data!.shareEventId);
-  }
-
-  /**
-   * Upload a local file to the creatives upload endpoint. Returns its storage
-   * key (for server-side ffmpeg) and CDN url (for direct sharing/publishing).
-   */
-  async function uploadLocalFile(
-    localPath: string,
-    mimeType: string,
-  ): Promise<{ key: string; url: string }> {
-    const fileUri = localPath.startsWith("file://") ? localPath : `file://${localPath}`;
-    const ext = mimeType.includes("png") ? "png" : mimeType.includes("jpeg") ? "jpg" : "mp4";
-    const fd = new FormData();
-    fd.append("file", {
-      uri: fileUri,
-      name: `share-${data!.shareEventId}.${ext}`,
-      type: mimeType,
-    } as unknown as Blob);
-    return api<{ key: string; url: string }>("/creatives/upload", {
-      method: "POST",
-      body: fd,
-    });
+    return compositeVideoWithDesign(videoUrl, designPng, data!.shareEventId, design, windowPng);
   }
 
   /** Share video as MP4 file to WhatsApp directly (no link, actual file). */
@@ -313,11 +293,12 @@ export default function ShareScreen() {
     setIgToast(null);
     try {
       let mediaUrl: string | undefined;
-      if (data.type === "video" && user) {
+      // In a browser the server posts the clip made on the personalise screen.
+      if (data.type === "video" && user && Platform.OS !== "web") {
         setCompositing(true);
         const localPath = await getCompositedVideoPath();
         setCompositing(false);
-        mediaUrl = (await uploadLocalFile(localPath, "video/mp4")).url;
+        mediaUrl = (await sendVideoFile(api, localPath)).url;
       }
 
       await Promise.all([
@@ -356,11 +337,12 @@ export default function ShareScreen() {
     setYtToast(null);
     try {
       let mediaUrl: string | undefined;
-      if (data.type === "video" && user) {
+      // In a browser the server posts the clip made on the personalise screen.
+      if (data.type === "video" && user && Platform.OS !== "web") {
         setCompositing(true);
         const localPath = await getCompositedVideoPath();
         setCompositing(false);
-        mediaUrl = (await uploadLocalFile(localPath, "video/mp4")).url;
+        mediaUrl = (await sendVideoFile(api, localPath)).url;
       }
 
       await api<{ published: boolean }>("/social/youtube/publish", {
@@ -396,8 +378,26 @@ export default function ShareScreen() {
     router.push("/(tabs)/profile");
   }
 
-  const imageUrl = data ? (data.personalizedUrl ?? data.mediaUrl) : null;
   const isVideo = data?.type === "video";
+  const imageUrl = data ? (data.personalizedUrl ?? data.mediaUrl) : null;
+  const coverUrl = isVideo ? (data?.thumbnailUrl ?? null) : imageUrl;
+  const fileName = `mytrs-${id}.${isVideo ? "mp4" : "png"}`;
+
+  /** Browser: send the video itself, or save it when the browser has no share sheet. */
+  async function shareVideoFile() {
+    if (!data || sharing) return;
+    setSharing(true);
+    try {
+      const url = data.personalizedUrl ?? data.mediaUrl;
+      if (await shareFile(url, fileName, data.caption)) await confirmShare("other");
+      else await downloadAndCopy();
+    } catch (e) {
+      // Closing the share sheet is not an error.
+      if ((e as Error).name !== "AbortError") toast.error((e as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  }
 
   /** Share poster image (images only — videos go through shareVideoToWhatsApp). */
   async function sharePoster() {
@@ -444,31 +444,41 @@ export default function ShareScreen() {
     }
   }
 
+  /** False (with a message) when the browser or phone refused. */
+  async function copyText(text: string): Promise<boolean> {
+    try {
+      if (await Clipboard.setStringAsync(text)) return true;
+    } catch {
+      // Reported below, together with a plain refusal.
+    }
+    toast.error(lang === "te" ? "కాపీ కాలేదు. మళ్లీ ప్రయత్నించండి." : "Could not copy. Please try again.");
+    return false;
+  }
+
   async function downloadAndCopy() {
     if (!data || !imageUrl) return;
+    // Copy first: a browser allows it only right after the tap.
+    const isCopied = await copyText(data.caption);
     if (Platform.OS === "web") {
-      const a = document.createElement("a");
-      a.href = imageUrl;
-      a.download = "poster.png";
-      a.target = "_blank";
-      a.rel = "noopener";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      try {
+        await downloadFile(imageUrl, fileName);
+      } catch (e) {
+        toast.error((e as Error).message);
+        return;
+      }
+    } else if (!(await saveToDevice())) {
+      return;
     }
-    await Clipboard.setStringAsync(data.caption);
-    setCaptionToast(true);
-    setTimeout(() => setCaptionToast(false), 2600);
+    if (isCopied) {
+      setCaptionToast(true);
+      setTimeout(() => setCaptionToast(false), 2600);
+    }
     await confirmShare("copy_link");
   }
 
   async function copyLink() {
     if (!data) return;
-    try {
-      await Clipboard.setStringAsync(data.caption);
-    } catch {
-      /* best-effort */
-    }
+    if (!(await copyText(data.caption))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   }
@@ -487,9 +497,7 @@ export default function ShareScreen() {
         ? `🔔 ముఖ్యమైన సమాచారం\n\n${title}\n\nమన కాలనీ వాసులందరూ ఇది చదవండి. Kavitha గారి TRS మన హక్కుల కోసం పోరాడుతోంది.\n${link}\n#Kavitha #TelanganaRaksha #TRS`
         : `🔔 Important Update\n\n${title}\n\nAll colony residents please read. Kavitha's TRS is fighting for our rights.\n${link}\n#Kavitha #TelanganaRaksha #TRS`;
     }
-    try {
-      await Clipboard.setStringAsync(text);
-    } catch { /* best-effort */ }
+    if (!(await copyText(text))) return;
     setPackToast(true);
     setTimeout(() => setPackToast(false), 2000);
   }
@@ -542,6 +550,12 @@ export default function ShareScreen() {
    * (Without this, the deep link opens the app with the RAW, banner-less video.)
    */
   async function saveBannerThenOpen(appUrl: string, channel: ShareChannel) {
+    if (Platform.OS === "web") {
+      // A browser cannot hand the file to the app, so save it and open the site.
+      window.open("https://www.instagram.com/", "_blank", "noopener");
+      await downloadAndCopy();
+      return;
+    }
     // For a video, don't open the target app (or award points) unless the
     // branded MP4 actually landed in the gallery — otherwise the user posts the
     // raw, banner-less clip and still gets share credit.
@@ -575,7 +589,7 @@ export default function ShareScreen() {
   if (error) {
     return (
       <View style={st.center}>
-        <Stack.Screen options={{ title: t("share.title") }} />
+        <Stack.Screen options={{ headerShown: true, title: t("share.title") }} />
         <StateView
           tone="error"
           title={L.errorTitle[lang] ?? L.errorTitle.en}
@@ -590,8 +604,8 @@ export default function ShareScreen() {
   if (!data) {
     return (
       <View style={st.wrap}>
-        <Stack.Screen options={{ title: t("share.title") }} />
-        <SkeletonBlock height={96} rounded={radius.lg} dark />
+        <Stack.Screen options={{ headerShown: true, title: t("share.title") }} />
+        <SkeletonBlock height={96} rounded={radius.lg} />
         <View style={{ height: 16 }} />
         {[0, 1, 2, 3].map((i) => (
           <SkeletonBlock key={i} height={50} rounded={radius.md} style={{ marginBottom: 10 }} />
@@ -600,40 +614,61 @@ export default function ShareScreen() {
     );
   }
 
+  const bannerDesign = chosenTemplate(data.template, style, size);
+  const bannerWindow = videoFrame(bannerDesign).window;
+  const bannerScale = BANNER_WIDTH / bannerDesign.canvasWidth;
   const alreadyEarned = data.basePointsAwarded > 0 && (earned === null || earned === 0);
 
   return (
-    <View style={st.wrap}>
-      <Stack.Screen options={{ title: t("share.title") }} />
+    <View style={st.page}>
+    <ScrollView contentContainerStyle={st.pageContent}>
+      <Stack.Screen options={{ headerShown: true, title: t("share.title") }} />
 
       {/* Visible banner preview (videos only). Rendered ON-SCREEN — not hidden —
           because view-shot capture of an off-screen Fabric view returns blank on
           many Android devices. This is what gets burned onto the shared video,
           and lets the worker see their strip before sharing. */}
-      {bannerUser && isVideo && (
+      {bannerUser && isVideo && Platform.OS !== "web" && (
         <View style={st.bannerPreviewWrap}>
           <Text style={st.bannerPreviewLabel}>
             {lang === "te" ? "మీ బ్యానర్ (వీడియోపై వస్తుంది)" : "Your banner (added to the video)"}
           </Text>
+          <View>
+          {bannerWindow ? (
+            // The shape of the video's window. Captured too, so it must be on screen; the cover picture lies over it.
+            <View style={{ position: "absolute", left: bannerWindow.x * bannerScale, top: bannerWindow.y * bannerScale }}>
+              <View ref={windowRef} collapsable={false} style={{ width: bannerWindow.w * bannerScale, height: bannerWindow.h * bannerScale }}>
+                <View style={{ flex: 1, backgroundColor: "#fff", borderRadius: bannerWindow.radius * bannerScale }} />
+              </View>
+              {data.thumbnailUrl ? (
+                <Image source={{ uri: data.thumbnailUrl }} contentFit="cover" style={[StyleSheet.absoluteFill, { borderRadius: bannerWindow.radius * bannerScale }]} />
+              ) : null}
+            </View>
+          ) : null}
           <View ref={bannerRef} collapsable={false} style={st.bannerPreview}>
-            <WorkerBanner user={bannerUser} width={340} onPhotoReady={handleBannerPhotoReady} />
+              <Poster
+                template={bannerDesign}
+                person={{
+                  name: bannerUser.name ?? "",
+                  designation: bannerUser.designation,
+                  area: bannerUser.area ?? bannerUser.boothName ?? bannerUser.orgUnitName ?? "",
+                  aiLabel: t("common.aiLabelText"),
+                  title: data.title,
+                }}
+                photoUrl={bannerUser.photoUrl}
+                leaderPhotoUrl={data.leaderPhotoUrl}
+                width={BANNER_WIDTH}
+                onPhotoReady={handleBannerPhotoReady}
+              />
           </View>
-        </View>
-      )}
-
-      {/* Full-screen compositing overlay */}
-      {compositing && (
-        <View style={st.compositingOverlay}>
-          <ActivityIndicator size="large" color={colors.gold} />
-          <Text style={st.compositingText}>{L.compositing[lang] ?? L.compositing.en}</Text>
-          <Text style={st.compositingNote}>{L.compositingNote[lang] ?? L.compositingNote.en}</Text>
+          </View>
         </View>
       )}
 
       {/* Poster / thumbnail preview */}
       {imageUrl ? (
         <View style={st.previewRow}>
-          <Image source={{ uri: imageUrl }} style={st.preview} contentFit="cover" transition={150} />
+          <Image source={coverUrl ? { uri: coverUrl } : undefined} style={st.preview} contentFit="cover" transition={150} />
           <View style={{ flex: 1 }}>
             {earned !== null && earned > 0 ? (
               <Animated.View style={[st.pointsBanner, shadow, { transform: [{ scale: pop }] }]}>
@@ -668,6 +703,27 @@ export default function ShareScreen() {
           </Text>
         </>
       )}
+      {isVideo && Platform.OS === "web" && (
+        <>
+          {data.personalizedUrl ? null : (
+            <Pressable accessibilityRole="button" onPress={() => router.push(`/personalize/${id}`)} style={st.makeVideo}>
+              <Text style={st.makeVideoText}>
+                {lang === "te" ? "ముందు మీ పేరు, ఫోటోతో వీడియో తయారు చేయండి" : "First make the video with your name and photo"}
+              </Text>
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void shareVideoFile()}
+            disabled={sharing}
+            style={({ pressed }) => [st.primary, { opacity: pressed || sharing ? 0.7 : 1 }]}
+          >
+            <Text style={st.primaryText}>
+              {sharing ? (lang === "te" ? "సిద్ధం చేస్తోంది…" : "Getting the video…") : lang === "te" ? "వీడియో షేర్ చేయండి" : "Share the video"}
+            </Text>
+          </Pressable>
+        </>
+      )}
       {isVideo && (
         <Text style={st.hint}>{L.hint[lang] ?? L.hint.en}</Text>
       )}
@@ -688,12 +744,15 @@ export default function ShareScreen() {
           }
         />
 
-        <Channel
-          label="WA Status"
-          icon="circle"
-          color="#075e54"
-          onPress={() => void shareToWaStatus()}
-        />
+        {/* No Status deep link in a browser: it would credit a share that never happened. */}
+        {Platform.OS !== "web" ? (
+          <Channel
+            label="WA Status"
+            icon="circle"
+            color="#075e54"
+            onPress={() => void shareToWaStatus()}
+          />
+        ) : null}
 
         {igToast ? <Text style={st.igToast}>{igToast}</Text> : null}
         <Channel
@@ -721,7 +780,7 @@ export default function ShareScreen() {
 
         {Platform.OS === "web" ? (
           <Channel
-            label={L.downloadShare[lang] ?? L.downloadShare.en}
+            label={(isVideo ? L.downloadVideo : L.downloadShare)[lang]}
             icon="download"
             color={colors.primary}
             onPress={() => void downloadAndCopy()}
@@ -775,6 +834,15 @@ export default function ShareScreen() {
       <View style={st.captionBox}>
         <Text selectable style={st.caption}>{data.caption}</Text>
       </View>
+    </ScrollView>
+      {/* Full-screen compositing overlay */}
+      {compositing && (
+        <View style={st.compositingOverlay}>
+          <ActivityIndicator size="large" color={colors.gold} />
+          <Text style={st.compositingText}>{L.compositing[lang] ?? L.compositing.en}</Text>
+          <Text style={st.compositingNote}>{L.compositingNote[lang] ?? L.compositingNote.en}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -799,8 +867,12 @@ function Channel({
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.cardMuted, padding: 16 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cardMuted },
+  wrap: { flex: 1, backgroundColor: colors.bg, padding: 16 },
+  page: { flex: 1, backgroundColor: colors.bg },
+  pageContent: { padding: 16, paddingBottom: 40 },
+  makeVideo: { minHeight: 44, justifyContent: "center", alignItems: "center", marginBottom: 8 },
+  makeVideoText: { color: colors.primary, fontSize: 15, fontWeight: "700", textDecorationLine: "underline", lineHeight: lh(15), fontFamily },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
 
   // Hidden off-screen banner for view-shot capture
   // On-screen at full opacity so view-shot captures it (off-screen top:-9999
@@ -850,22 +922,22 @@ const st = StyleSheet.create({
     width: 96,
     aspectRatio: 9 / 16,
     borderRadius: radius.md,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.bgDeep,
     borderWidth: 1,
     borderColor: colors.border,
   },
   pointsBanner: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: 16,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: colors.borderOnDark,
+    borderColor: colors.border,
   },
-  pointsText: { color: colors.gold, fontSize: 26, fontWeight: "700", fontFamily, lineHeight: lh(26) },
-  trackedNote: { color: colors.textMutedOnDark, fontSize: 13, marginTop: 6, textAlign: "center", lineHeight: 18, fontFamily },
+  pointsText: { color: colors.goldDark, fontSize: 26, fontWeight: "700", fontFamily, lineHeight: lh(26) },
+  trackedNote: { color: colors.textMuted, fontSize: 13, marginTop: 6, textAlign: "center", lineHeight: 18, fontFamily },
   primary: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,

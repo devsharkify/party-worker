@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
+import { httpUrlSchema } from "@pw/shared";
+import { clampLimit } from "../common/limits";
 import { NewsService } from "./news.service";
 import { NewsScraperService } from "./news-scraper.service";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
@@ -12,10 +14,10 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 
 const createNewsSchema = z.object({
   handle: z.string().default("admin"),
-  title: z.string().min(1),
-  body: z.string().min(1),
-  imageUrl: z.string().url().optional(),
-  sourceUrl: z.string().url().optional(),
+  title: z.string().min(1).max(500),
+  body: z.string().min(1).max(20_000),
+  imageUrl: httpUrlSchema.optional(),
+  sourceUrl: httpUrlSchema.optional(),
   status: z.enum(["draft", "published"]).default("published"),
 });
 
@@ -33,14 +35,14 @@ export class NewsController {
 
   @Get("news")
   list(@Query("limit") limit?: string) {
-    return this.news.list(limit ? parseInt(limit, 10) : 30);
+    return this.news.list(clampLimit(limit, 30, 100));
   }
 
   @Get("news/all")
   @UseGuards(RolesGuard)
   @Roles("hq_admin", "state_admin")
   listAll(@Query("limit") limit?: string) {
-    return this.news.listAll(limit ? parseInt(limit, 10) : 50);
+    return this.news.listAll(clampLimit(limit, 50, 200));
   }
 
   @Post("news")

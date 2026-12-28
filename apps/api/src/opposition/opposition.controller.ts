@@ -5,6 +5,10 @@ import { Roles } from "../auth/roles.decorator";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
 import { OppositionService, type CreateActivityDto } from "./opposition.service";
+import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { z } from "zod";
+
+const responseSchema = z.object({ trsResponse: z.string().trim().min(1).max(5000) });
 
 @Controller("opposition")
 @UseGuards(JwtAuthGuard)
@@ -27,9 +31,9 @@ export class OppositionController {
 
   @Put(":id/response")
   @UseGuards(RolesGuard)
-  @Roles("hq_admin", "state_admin", "district_leader", "constituency_leader")
-  addResponse(@Param("id") id: string, @Body("trsResponse") trsResponse: string) {
-    return this.opposition.addResponse(id, trsResponse);
+  @Roles("hq_admin", "state_admin") // shown party-wide as the official answer
+  addResponse(@Param("id") id: string, @Body(new ZodValidationPipe(responseSchema)) dto: { trsResponse: string }) {
+    return this.opposition.addResponse(id, dto.trsResponse);
   }
 
   // ── Activity Feed endpoints ───────────────────────────────────────────────

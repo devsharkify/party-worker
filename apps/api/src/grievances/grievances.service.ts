@@ -1,10 +1,10 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { AreaGrievanceSummary, CreateGrievanceDto, GrievanceCreated, GrievanceSummary } from "@pw/shared";
 import { SCORING } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
 import { OrgService } from "../org/org.service";
-import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
+import { isOwnMedia, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 
 const FILE_POINTS = SCORING.GRIEVANCE_FILE;
 
@@ -22,6 +22,10 @@ export class GrievancesService {
   }
 
   async create(userId: string, dto: CreateGrievanceDto): Promise<GrievanceCreated> {
+    // This photo can later be shown to the whole party, so it must be an upload of ours.
+    if (dto.photoKey && !isOwnMedia(this.storage, dto.photoKey)) {
+      throw new BadRequestException("Please upload the photo again.");
+    }
     const grievance = await this.prisma.grievance.create({
       data: {
         title: dto.title,
@@ -111,11 +115,11 @@ export class GrievancesService {
     });
     const workerIds = workers.map((w) => w.id);
 
-    const issues = await this.prisma.grievance.findMany({
-      where: { filedById: { in: workerIds }, status: { not: "resolved" } },
-      orderBy: { createdAt: "asc" },
-      take: 200,
-    });
+    const openWhere = { filedById: { in: workerIds }, status: { not: "resolved" as const } };
+    const [totalOpen, issues] = await Promise.all([
+      this.prisma.grievance.count({ where: openWhere }),
+      this.prisma.grievance.findMany({ where: openWhere, orderBy: { createdAt: "asc" }, take: 200 }),
+    ]);
 
     const now = Date.now();
     const byCategory: Record<string, number> = {};
@@ -129,7 +133,7 @@ export class GrievancesService {
 
     return {
       unit: user.orgUnit.name,
-      totalOpen: issues.length,
+      totalOpen,
       oldestDays,
       byCategory,
       oldest: issues.slice(0, 5).map((g) => ({

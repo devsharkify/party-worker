@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -12,18 +12,25 @@ import { useTranslation } from "react-i18next";
 import type { ConsentState } from "@pw/shared";
 import { useAuth } from "../auth/auth-context";
 import { colors, fontFamily, lh, radius, shadow } from "../theme";
-import { DUTY_PING_INTERVAL_MS, timeAgo, type FieldMe } from "../lib/field";
-import { PERMISSION_DENIED, getPosition } from "../lib/location";
+import {
+  onDutyPing,
+  sendDutyPosition,
+  startDutyPings,
+  stopDutyPings,
+  timeAgo,
+  type FieldMe,
+} from "../lib/field";
+import { PERMISSION_DENIED } from "../lib/location";
 
 /**
  * Field-duty toggle card (voters hub) — shares my live position with my
  * leaders while duty is ON. DPDP location consent + OS permission gated;
- * re-posts every 60s only while this card stays mounted.
+ * re-posts every 60s until switched off (see lib/field).
  */
 export function FieldDutyCard() {
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
 
   const [onDuty, setOnDuty] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -31,7 +38,8 @@ export function FieldDutyCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needConsent, setNeedConsent] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => onDutyPing(() => setUpdatedAt(new Date().toISOString())), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,6 +49,7 @@ export function FieldDutyCard() {
         if (cancelled) return;
         setOnDuty(me.onDuty);
         setUpdatedAt(me.updatedAt);
+        if (me.onDuty) startDutyPings(api, true);
       } catch {
         // Non-fatal — card just starts from OFF.
       } finally {
@@ -49,24 +58,8 @@ export function FieldDutyCard() {
     })();
     return () => {
       cancelled = true;
-      stopInterval();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
-
-  function stopInterval() {
-    if (intervalRef.current != null) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-  }
-
-  const postPosition = useCallback(async (): Promise<{ ok: boolean; onDuty: boolean }> => {
-    const pos = await getPosition();
-    return api<{ ok: boolean; onDuty: boolean }>("/field/location", {
-      method: "POST",
-      body: JSON.stringify({ ...pos, onDuty: true }),
-    });
   }, [api]);
 
   /** Start sharing: consent → permission → first ping → 60s interval. */
@@ -83,18 +76,11 @@ export function FieldDutyCard() {
           return;
         }
       }
-      await postPosition();
+      await sendDutyPosition(api);
       setOnDuty(true);
       setUpdatedAt(new Date().toISOString());
       setNeedConsent(false);
-      stopInterval();
-      intervalRef.current = setInterval(() => {
-        void postPosition()
-          .then(() => setUpdatedAt(new Date().toISOString()))
-          .catch(() => {
-            // Transient ping failure — keep trying on the next tick.
-          });
-      }, DUTY_PING_INTERVAL_MS);
+      startDutyPings(api);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg === PERMISSION_DENIED) {
@@ -117,7 +103,7 @@ export function FieldDutyCard() {
   async function stopDuty() {
     setBusy(true);
     setError(null);
-    stopInterval();
+    stopDutyPings();
     try {
       await api<{ ok: boolean; onDuty: boolean }>("/field/duty", {
         method: "POST",
@@ -126,6 +112,8 @@ export function FieldDutyCard() {
       setOnDuty(false);
       setUpdatedAt(new Date().toISOString());
     } catch (e) {
+      // The server still has us on duty, so keep sending positions.
+      startDutyPings(api);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
@@ -242,5 +230,5 @@ const st = StyleSheet.create({
   consentBtnText: { color: "#fff", fontSize: 14, fontWeight: "700", fontFamily, lineHeight: lh(14) },
 
   error: { color: colors.danger, fontSize: 12, fontFamily, lineHeight: lh(12) + 3, marginTop: 10 },
-  note: { fontSize: 11, color: colors.textMuted, fontFamily, lineHeight: lh(11) + 3, marginTop: 10 },
+  note: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) + 3, marginTop: 10 },
 });

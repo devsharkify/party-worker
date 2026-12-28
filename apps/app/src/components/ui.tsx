@@ -14,16 +14,17 @@ import { colors, fontFamily, lh, radius, shadow } from "../theme";
 export function Screen({
   children,
   scroll = true,
-  dark = false,
+  bottomSpace,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
-  dark?: boolean;
+  /** Extra room at the end, for pages under the floating tab bar. */
+  bottomSpace?: number;
 }) {
-  const bg = dark ? colors.bg : colors.cardMuted;
+  const bg = colors.bg;
   if (scroll) {
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: bg }} contentContainerStyle={s.scrollContent}>
+      <ScrollView style={{ flex: 1, backgroundColor: bg }} contentContainerStyle={[s.scrollContent, bottomSpace ? { paddingBottom: bottomSpace } : null]}>
         {children}
       </ScrollView>
     );
@@ -57,13 +58,16 @@ export function PrimaryButton({
       disabled={disabled || loading}
       style={({ pressed }) => [
         s.btn,
-        { backgroundColor: disabled ? "#9AA3B8" : colors.primary, opacity: pressed ? 0.82 : 1 },
+        {
+          backgroundColor: disabled ? colors.bgDeep : pressed ? colors.primaryDark : colors.primary,
+          transform: [{ scale: pressed ? 0.985 : 1 }],
+        },
       ]}
     >
       {loading ? (
         <ActivityIndicator color="#fff" />
       ) : (
-        <Text style={s.btnText}>{title}</Text>
+        <Text style={[s.btnText, disabled && { color: colors.textMuted }]}>{title}</Text>
       )}
     </Pressable>
   );
@@ -89,7 +93,7 @@ const s = StyleSheet.create({
     ...shadow,
   },
   btn: {
-    height: 52,
+    height: 54,
     borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",

@@ -43,7 +43,8 @@ const L = {
   unitLabel: { te: "ఏ యూనిట్‌లో చేర్చాలి?", en: "Which unit do they join?" },
   mint: { te: "ఆహ్వాన లింక్ సృష్టించండి", en: "Create invite link" },
   minting: { te: "సృష్టిస్తోంది…", en: "Creating…" },
-  yourLink: { te: "మీ ఆహ్వాన లింక్ (7 రోజులు చెల్లుతుంది)", en: "Your invite link (valid 7 days)" },
+  yourLink: { te: "మీ ఆహ్వాన లింక్", en: "Your invite link" },
+  validUntil: { te: "చెల్లుబాటు", en: "Valid until" },
   whatsapp: { te: "వాట్సాప్‌లో పంపండి", en: "Send on WhatsApp" },
   copy: { te: "లింక్ కాపీ చేయండి", en: "Copy link" },
   copied: { te: "కాపీ అయింది!", en: "Copied!" },
@@ -55,7 +56,7 @@ const L = {
 
 export default function InviteScreen() {
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const ll = (k: Exclude<keyof typeof L, "message">) => L[k][lang] ?? L[k].en;
   const { api } = useAuth();
 
@@ -116,7 +117,7 @@ export default function InviteScreen() {
 
   return (
     <ScrollView style={st.wrap} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <Stack.Screen options={{ title: ll("title") }} />
+      <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
       <Text style={st.intro}>{ll("intro")}</Text>
 
       <Text style={st.label}>{ll("unitLabel")}</Text>
@@ -155,7 +156,12 @@ export default function InviteScreen() {
         </Pressable>
       ) : (
         <View style={[st.linkCard, shadow]}>
-          <Text style={st.linkLabel}>{ll("yourLink")}</Text>
+          <Text style={st.linkLabel}>
+            {ll("yourLink")}
+            {invite.expiresAt
+              ? ` (${ll("validUntil")}: ${new Date(invite.expiresAt).toLocaleDateString(lang === "te" ? "te-IN" : "en-IN", { day: "numeric", month: "short" })})`
+              : ""}
+          </Text>
           <Text selectable style={st.linkText}>
             {invite.url}
           </Text>
@@ -182,7 +188,7 @@ export default function InviteScreen() {
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.cardMuted },
+  wrap: { flex: 1, backgroundColor: colors.bg },
   intro: { color: colors.textMuted, fontSize: 14, lineHeight: 20, marginBottom: 18, fontFamily },
   label: { fontWeight: "700", color: colors.textMuted, marginBottom: 8, fontFamily },
   unitWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 18 },

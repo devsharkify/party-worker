@@ -1,5 +1,5 @@
-import { Injectable } from "@nestjs/common";
-import type { OrgUnitNode, OrgUnitType } from "@pw/shared";
+import { ForbiddenException, Injectable } from "@nestjs/common";
+import type { OrgUnitNode, OrgUnitType, Role } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 
 interface OrgRow {
@@ -10,6 +10,33 @@ interface OrgRow {
 }
 
 const LEVEL_ORDER: OrgUnitType[] = ["state", "district", "constituency", "mandal", "booth"];
+
+export interface ScopedUser {
+  id: string;
+  role: Role;
+}
+
+/** HQ and state admins are not limited to one part of the tree. */
+export const isGlobalRole = (role: Role): boolean => role === "hq_admin" || role === "state_admin";
+
+/** Add each unit's own count to itself and every ancestor. */
+export function rollUpCounts(
+  units: { id: string; parentId: string | null }[],
+  direct: Map<string, number>,
+): Map<string, number> {
+  const parentOf = new Map(units.map((u) => [u.id, u.parentId]));
+  const totals = new Map<string, number>();
+  for (const [unitId, count] of direct) {
+    const seen = new Set<string>();
+    let cur: string | null = unitId;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      totals.set(cur, (totals.get(cur) ?? 0) + count);
+      cur = parentOf.get(cur) ?? null;
+    }
+  }
+  return totals;
+}
 
 @Injectable()
 export class OrgService {
@@ -43,6 +70,46 @@ export class OrgService {
     return out;
   }
 
+  /** Units the user is responsible for (own subtree); null means every unit. */
+  async managedUnitIds(user: ScopedUser): Promise<string[] | null> {
+    if (isGlobalRole(user.role)) return null;
+    return this.getDescendantIds(await this.unitOf(user.id));
+  }
+
+  /** Units whose content the user may read: own subtree plus everything above it. */
+  async visibleUnitIds(user: ScopedUser): Promise<string[] | null> {
+    if (isGlobalRole(user.role)) return null;
+    const unitId = await this.unitOf(user.id);
+    const [below, above] = await Promise.all([
+      this.getDescendantIds(unitId),
+      this.getAncestorChain(unitId),
+    ]);
+    return [...new Set([...below, ...above.map((u) => u.id)])];
+  }
+
+  async assertManages(user: ScopedUser, orgUnitId: string): Promise<void> {
+    const ids = await this.managedUnitIds(user);
+    if (ids && !ids.includes(orgUnitId)) {
+      throw new ForbiddenException("That unit is outside your area.");
+    }
+  }
+
+  async assertCanSee(user: ScopedUser, orgUnitId: string | null): Promise<void> {
+    if (orgUnitId === null) return;
+    const ids = await this.visibleUnitIds(user);
+    if (ids && !ids.includes(orgUnitId)) {
+      throw new ForbiddenException("That unit is outside your area.");
+    }
+  }
+
+  async unitOf(userId: string): Promise<string> {
+    const me = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { orgUnitId: true },
+    });
+    return me.orgUnitId;
+  }
+
   /** Walk up from orgUnitId to find the ancestor (or self) of the given level. */
   async getAncestorAtLevel(
     orgUnitId: string,
@@ -71,10 +138,11 @@ export class OrgService {
     return chain;
   }
 
-  /** Election readiness: which booths have at least 1 worker active in the last 7 days. */
-  async getBoothCoverage() {
+  /** Election readiness: which of the caller's booths had a worker active in the last 7 days. */
+  async getBoothCoverage(user: ScopedUser) {
+    const scope = await this.managedUnitIds(user);
     const booths = await this.prisma.orgUnit.findMany({
-      where: { type: "booth" },
+      where: { type: "booth", ...(scope ? { id: { in: scope } } : {}) },
       select: { id: true, name: true },
     });
     if (booths.length === 0) return { total: 0, covered: 0, uncovered: [] };

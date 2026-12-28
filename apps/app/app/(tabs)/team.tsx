@@ -1,3 +1,4 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { useEffect, useMemo, useState } from "react";
 import {
   FlatList,
@@ -87,23 +88,10 @@ function unitTypeLabel(type: OrgUnitNode["type"], lang: Lang): string {
 }
 
 export default function Team() {
+  const tabSpace = useTabBarSpace();
   const { t, i18n } = useTranslation();
   const lang = i18n.language as Lang;
   const { user, api } = useAuth();
-
-  // Non-leaders cannot access this screen
-  if (user && !user.isLeader) {
-    return (
-      <StateView
-        title={lang === "te" ? "ప్రాప్తి నిరాకరించబడింది" : "Access Restricted"}
-        message={
-          lang === "te"
-            ? "ఈ స్క్రీన్ నాయకులకు మాత్రమే అందుబాటులో ఉంటుంది."
-            : "This screen is only available to leaders."
-        }
-      />
-    );
-  }
 
   const units = useApi<OrgUnitNode[]>("/org/manageable");
 
@@ -221,9 +209,22 @@ export default function Team() {
     }
   }
 
+  // Non-leaders cannot access this screen (after all hooks).
+  if (user && !user.isLeader) {
+    return (
+      <StateView
+        title={lang === "te" ? "ప్రాప్తి నిరాకరించబడింది" : "Access Restricted"}
+        message={
+          lang === "te"
+            ? "ఈ స్క్రీన్ నాయకులకు మాత్రమే అందుబాటులో ఉంటుంది."
+            : "This screen is only available to leaders."
+        }
+      />
+    );
+  }
+
   const header = (
     <View>
-      <Text style={st.screenTitle}>{tx(L.title, lang)}</Text>
 
       {/* Roster unit picker */}
       <Text style={st.label}>{tx(L.unitLabel, lang)}</Text>
@@ -272,7 +273,7 @@ export default function Team() {
         <FlatList
           data={roster.data ?? []}
           keyExtractor={(m) => m.id}
-          contentContainerStyle={st.listContent}
+          contentContainerStyle={[st.listContent, { paddingBottom: tabSpace }]}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={header}
           refreshControl={
@@ -558,9 +559,8 @@ function OnboardForm(props: {
 }
 
 const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: colors.cardMuted },
-  listContent: { padding: 14, paddingBottom: 40 },
-  screenTitle: { fontSize: 22, fontWeight: "700", color: colors.text, marginBottom: 12, fontFamily: fontFamily, lineHeight: lh(22) },
+  fill: { flex: 1, backgroundColor: colors.bg },
+  listContent: { padding: 16, paddingBottom: 40 },
   sectionTitle: { fontSize: 16, fontWeight: "700", color: colors.text, marginTop: 6, marginBottom: 10, fontFamily: fontFamily, lineHeight: lh(16) },
   label: { fontSize: 13, fontWeight: "700", color: colors.text, marginTop: 12, marginBottom: 6, fontFamily: fontFamily, lineHeight: lh(13) },
 
@@ -576,7 +576,7 @@ const st = StyleSheet.create({
   },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontWeight: "700", color: colors.text, fontSize: 14, fontFamily: fontFamily, lineHeight: lh(14) },
-  chipSub: { fontWeight: "600", color: colors.textMuted, fontSize: 11, marginTop: 1, fontFamily: fontFamily, lineHeight: lh(11) },
+  chipSub: { fontWeight: "600", color: colors.textMuted, fontSize: 12, marginTop: 1, fontFamily: fontFamily, lineHeight: lh(12) },
   chipTextActive: { color: "#fff", fontFamily: fontFamily },
 
   unitBanner: {
@@ -585,9 +585,9 @@ const st = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
     marginTop: 12,
-    backgroundColor: colors.bgElevated,
+    backgroundColor: colors.primaryDark,
     borderRadius: radius.md,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
   },
   unitBannerName: { color: "#fff", fontWeight: "700", fontSize: 15, flex: 1, fontFamily: fontFamily, lineHeight: lh(15) },
@@ -621,13 +621,13 @@ const st = StyleSheet.create({
   memberName: { fontWeight: "700", color: colors.text, fontSize: 15, fontFamily: fontFamily, lineHeight: lh(15) },
   chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
   roleChip: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
-  roleChipText: { fontSize: 11, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(11) },
+  roleChipText: { fontSize: 12, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(12) },
   tierChip: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  tierChipText: { fontSize: 11, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(11) },
+  tierChipText: { fontSize: 12, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(12) },
   memberDesignation: { fontSize: 12, color: colors.textMuted, marginTop: 4, fontFamily: fontFamily, lineHeight: lh(12) },
   pointsCol: { alignItems: "flex-end", minWidth: 48 },
   points: { fontWeight: "700", color: colors.primaryDark, fontSize: 17, fontFamily: fontFamily, lineHeight: lh(17) },
-  pointsLabel: { fontSize: 10, color: colors.textMuted, fontWeight: "600", fontFamily: fontFamily, lineHeight: lh(10) },
+  pointsLabel: { fontSize: 12, color: colors.textMuted, fontWeight: "600", fontFamily: fontFamily, lineHeight: lh(12) },
 
   formCard: { marginTop: 18, marginBottom: 8 },
   formTitle: { fontSize: 18, fontWeight: "700", color: colors.text, marginBottom: 4, fontFamily: fontFamily, lineHeight: lh(18) },

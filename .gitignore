@@ -20,7 +20,7 @@ out/
 apps/api/prisma/*.db
 
 # local storage (dev StorageProvider)
-apps/api/.storage/
+.storage/
 storage/
 
 # logs

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Platform,
   ActivityIndicator,
   Modal,
   Pressable,
@@ -88,42 +89,43 @@ export function BannerShareModal({ item, visible, onClose, user }: Props) {
   async function handleShare() {
     if (!item) return;
     try {
-      // 1–3. Capture the composite and upload it. If capture fails (e.g. a
-      // platform where view-shot can't snapshot), fall back to publishing the
-      // creative itself — the post still goes out, just without the banner.
-      let compositeUrl: string | undefined;
-      try {
-        setStatus("capturing");
-        const uri = await captureRef(compositeRef, {
-          format: "jpg",
-          quality: 0.92,
-        });
+      // 1–3. Capture the composite and upload it. A failure stops here: posting
+      // the creative without the worker's banner is not what they asked for.
+      setStatus("capturing");
+      const uri = await captureRef(compositeRef, {
+        format: "jpg",
+        quality: 0.92,
+      });
 
-        setStatus("uploading");
-        const res = await fetch(uri);
-        const blob = await res.blob();
-        const fd = new FormData();
-        fd.append("file", blob as unknown as Blob, "banner-share.jpg");
-
-        const { url } = await api<{ key: string; url: string }>(
-          "/creatives/upload",
-          { method: "POST", body: fd }
-        );
-        compositeUrl = url;
-      } catch {
-        compositeUrl = undefined;
+      setStatus("uploading");
+      const fd = new FormData();
+      if (Platform.OS === "web") {
+        const blob = await (await fetch(uri)).blob();
+        fd.append("file", blob, "banner-share.jpg");
+      } else {
+        // React Native's FormData takes a file descriptor, not a Blob.
+        fd.append("file", {
+          uri: uri.startsWith("file://") ? uri : `file://${uri}`,
+          name: "banner-share.jpg",
+          type: "image/jpeg",
+        } as unknown as Blob);
       }
+
+      const { url: compositeUrl } = await api<{ key: string; url: string }>(
+        "/creatives/upload",
+        { method: "POST", body: fd },
+      );
 
       // 4. Publish to Instagram — creativeId drives caption + reach
       // attribution server-side; mediaUrl overrides the posted image with
-      // the banner composite when capture succeeded.
+      // the banner composite.
       setStatus("posting");
       await api("/social/instagram/publish", {
         method: "POST",
         body: JSON.stringify({
           creativeId: item.creativeId,
           kind: "feed",
-          ...(compositeUrl ? { mediaUrl: compositeUrl } : {}),
+          mediaUrl: compositeUrl,
           ...(selectedAccountId ? { socialAccountId: selectedAccountId } : {}),
         }),
       });
@@ -361,8 +363,6 @@ const s = StyleSheet.create({
     fontFamily,
     fontWeight: fontWeight.semibold,
     lineHeight: lh(12),
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
     marginBottom: 4,
   },
   accountRow: {
@@ -374,7 +374,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     borderWidth: 1.5,
     borderColor: colors.border ?? "#e5e7eb",
-    backgroundColor: colors.bgElevated ?? "#ffffff",
+    backgroundColor: colors.card ?? "#ffffff",
   },
   accountRowSelected: {
     borderColor: colors.primary,
@@ -404,10 +404,10 @@ const s = StyleSheet.create({
   },
   primaryBadge: {
     color: colors.textMuted,
-    fontSize: 11,
+    fontSize: 12,
     fontFamily,
     fontWeight: fontWeight.regular,
-    lineHeight: lh(11),
+    lineHeight: lh(12),
     backgroundColor: colors.bg,
     paddingHorizontal: 6,
     paddingVertical: 2,

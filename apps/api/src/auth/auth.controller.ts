@@ -37,19 +37,27 @@ export class AuthController {
     // cookies are never sent on cross-site XHR, so /auth/refresh always 401s
     // and every page reload logs the user out. Cross-site cookies require
     // SameSite=None + Secure. Local dev (localhost→localhost) stays Lax.
-    const prod = isProdLike(this.env); // HTTPS cookie attrs for prod + staging
     (reply as any).setCookie(REFRESH_COOKIE, token, {
+      ...this.cookieAttributes(),
+      maxAge: this.env.JWT_REFRESH_TTL,
+    });
+  }
+
+  private cookieAttributes() {
+    const prod = isProdLike(this.env); // HTTPS cookie attrs for prod + staging
+    return {
       httpOnly: true,
       secure: prod,
       sameSite: prod ? "none" : "lax",
       path: "/",
       ...(this.env.COOKIE_DOMAIN ? { domain: this.env.COOKIE_DOMAIN } : {}),
-      maxAge: this.env.JWT_REFRESH_TTL,
-    });
+    };
   }
 
   private clearRefreshCookie(reply: FastifyReply): void {
-    (reply as any).clearCookie(REFRESH_COOKIE, { path: "/", ...(this.env.COOKIE_DOMAIN ? { domain: this.env.COOKIE_DOMAIN } : {}) });
+    // Same attributes as when it was set: browsers ignore a cross-site
+    // Set-Cookie without SameSite=None, which would leave the cookie behind.
+    (reply as any).clearCookie(REFRESH_COOKIE, this.cookieAttributes());
   }
 
   @Post("request-otp")

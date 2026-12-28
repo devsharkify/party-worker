@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -6,94 +6,81 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-
   View,
 } from "react-native";
-import { Image } from "expo-image";
 import * as Clipboard from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import type { DeviceTier, FeedItem } from "@pw/shared";
+import { toast } from "sonner-native";
+import { POSTER_SIZES, VIDEO_MAX_SECONDS, type DeviceTier, type FeedItem } from "@pw/shared";
 import { useAuth } from "../../src/auth/auth-context";
 import { useApi } from "../../src/hooks";
 import { PrimaryButton } from "../../src/components/ui";
 import { SkeletonBlock } from "../../src/components/Skeleton";
 import { StateView } from "../../src/components/StateView";
-import { RemoteImage } from "../../src/components/RemoteImage";
+import { Poster } from "../../src/components/Poster";
+import { chosenTemplate, posterStyles, sizeOptions, StylePicker } from "../../src/components/StylePicker";
 import { Feather } from "@expo/vector-icons";
 import { captureComposite } from "../../src/lib/composite";
 import VideoPlayer from "../../src/components/VideoPlayer";
-import { WorkerBanner } from "../../src/components/WorkerBanner";
+import { downloadFile } from "../../src/lib/web-file";
+import { sendVideoBlob, uploadStepLabel } from "../../src/lib/video-upload";
 import { colors, fontFamily, lh, radius } from "../../src/theme";
+
+const PREVIEW_WIDTH = 340;
+const PICTURES_TIMEOUT_MS = 10_000;
 
 function detectTier(): DeviceTier {
   return Platform.OS === "web" ? "high" : "mid";
 }
 
 
-// ─── Preview overlay (image) ──────────────────────────────────────────────────
-function ImagePreview({
-  sourceUrl, photoUrl, name, designation, area, aiLabel, canvasRef,
-}: {
-  sourceUrl: string; photoUrl?: string | null; name: string;
-  designation: string; area: string; aiLabel: string; canvasRef: React.Ref<View>;
-}) {
-  return (
-    <View ref={canvasRef} collapsable={false} style={st.canvas}>
-      <Image source={{ uri: sourceUrl }} style={StyleSheet.absoluteFill} contentFit="cover" transition={220} />
-      <View style={st.scrim} />
-      <View style={st.identity}>
-        <View style={st.photoWrap}>
-          <RemoteImage uri={photoUrl} width={64} height={64} radius={32} placeholderColor="#cbd5e1" />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={st.name} numberOfLines={1}>{name || "Your Name"}</Text>
-          {designation ? <Text style={st.designation} numberOfLines={1}>{designation}</Text> : null}
-          <Text style={st.area} numberOfLines={1}>{area}</Text>
-        </View>
-      </View>
-      <View style={st.aiBand}>
-        <Text style={st.aiText}>{aiLabel}</Text>
-      </View>
-    </View>
-  );
-}
-
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function Personalize() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, api } = useAuth();
   const router = useRouter();
   const { data: item, loading, error, reload } = useApi<FeedItem>(`/feed/${id}`);
-  const [reported, setReported] = useState(false);
   const canvasRef = useRef<View>(null);
 
-  // Banner customisation state (pre-filled from profile, user can edit)
-  const [bannerName, setBannerName] = useState("");
-  const [bannerDesignation, setBannerDesignation] = useState("");
-  const [bannerArea, setBannerArea] = useState("");
-  const [bannerReady, setBannerReady] = useState(false);
+  const isTelugu = i18n.language !== "en";
+  const isVideo = item?.type === "video";
+  const [styleId, setStyleId] = useState<string>();
+  const styles = useMemo(() => posterStyles(item?.template ?? null, isTelugu), [item?.template, isTelugu]);
+  const style = styles.find((s) => s.id === styleId) ?? styles[0]!;
+  // Until the worker picks a size, the design keeps its own.
+  const [pickedSize, setPickedSize] = useState<string>();
+  const template = useMemo(
+    () => chosenTemplate(item?.template ?? null, style.id, pickedSize),
+    [item?.template, style.id, pickedSize],
+  );
+  const sizeId = POSTER_SIZES.find((s) => s.canvasWidth === template.canvasWidth && s.canvasHeight === template.canvasHeight)?.id;
+  const look = `${style.id} ${sizeId}`;
+  const aiLabel = t("common.aiLabelText");
+  const person = useMemo(
+    () => ({
+      name: user?.name ?? "",
+      designation: user?.designation,
+      area: user?.area ?? user?.boothName ?? user?.orgUnitName ?? "",
+      aiLabel,
+      title: item?.title,
+    }),
+    [user, aiLabel, item?.title],
+  );
 
-  // Seed from profile once loaded
-  useEffect(() => {
-    if (user && !bannerReady) {
-      setBannerName(user.name ?? "");
-      setBannerDesignation(user.designation ?? "");
-      setBannerArea(user.area ?? user.boothName ?? user.orgUnitName ?? "");
-      setBannerReady(true);
-    }
-  }, [user, bannerReady]);
+  const readyLook = useRef<string | null>(null);
+  const markPreviewReady = useCallback(() => {
+    readyLook.current = look;
+  }, [look]);
 
-  // Personalized data URLs (for download)
-  const [personalizedDataUrl, setPersonalizedDataUrl] = useState<string | null>(null);
-  const [personalizedVideoUrl, setPersonalizedVideoUrl] = useState<string | null>(null);
-
-  // Video capture state
-  const [videoCapturing, setVideoCapturing] = useState(false);
-  const [videoProgress, setVideoProgress] = useState(0);
-  const [videoDone, setVideoDone] = useState(false);
-  const [videoError, setVideoError] = useState(false);
+  // The finished clip on our server, and the design it was made with.
+  const [madeVideo, setMadeVideo] = useState<{ url: string; look: string } | null>(null);
+  const [videoStatus, setVideoStatus] = useState<{ label: string; progress: number } | null>(null);
+  const [videoError, setVideoError] = useState<string>();
+  const cancelVideo = useRef<AbortController | null>(null);
+  useEffect(() => () => cancelVideo.current?.abort(), []);
+  const videoReady = madeVideo?.look === look ? madeVideo.url : null;
 
   // AI Caption state — 3 variants, auto-loaded, cycling
   const [captions, setCaptions] = useState<string[]>([]);
@@ -103,109 +90,103 @@ export default function Personalize() {
   const [captionCopied, setCaptionCopied] = useState(false);
   const caption = captions[captionIdx] ?? null;
 
-  const isVideo = item?.type === "video";
+  function saveFailedMessage() {
+    return isTelugu ? "మీ బ్యానర్ సేవ్ కాలేదు." : "Your banner could not be saved.";
+  }
 
-  // On open: composite the personalized image locally for the PREVIEW only.
-  // The (multi-MB) render upload is deferred until the worker heads to share —
-  // no silent mobile-data burn for someone who just opened the screen.
-  useEffect(() => {
-    if (!item || reported || !bannerReady) return;
-    setReported(true);
-    void (async () => {
-      if (item.type === "image") {
-        try {
-          const out = await captureComposite(
-            {
-              sourceUrl: item.sourceUrl,
-              photoUrl: user?.photoUrl,
-              name: bannerName,
-              designation: bannerDesignation,
-              booth: bannerArea,
-              aiLabel: t("common.aiLabelText"),
-            },
-            canvasRef,
-          );
-          if (out) setPersonalizedDataUrl(out);
-        } catch { /* ignore */ }
-      } else {
-        // Video preview report carries no payload — fine to send on open.
-        await api(`/feed/${id}/render`, {
-          method: "POST",
-          body: JSON.stringify({ deviceTier: detectTier(), usedServerFallback: true }),
-        }).catch(() => undefined);
-      }
-    })();
-  }, [item, reported, bannerReady, api, id, user, bannerName, bannerDesignation, bannerArea, t]);
+  async function isPreviewReady(): Promise<boolean> {
+    const deadline = Date.now() + PICTURES_TIMEOUT_MS;
+    while (readyLook.current !== look && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    return readyLook.current === look;
+  }
 
-  // Upload the captured render right before sharing, exactly once.
-  const renderUploadedRef = useRef(false);
+  /** The poster in the chosen design, as a PNG data URL. */
+  async function makePicture(): Promise<string | null> {
+    if (!item) return null;
+    // A phone photographs the preview, so every picture in it must be there first.
+    if (Platform.OS !== "web" && !(await isPreviewReady())) return null;
+    return captureComposite({ template, person, sourceUrl: item.sourceUrl, photoUrl: user?.photoUrl, leaderPhotoUrl: item.leaderPhotoUrl }, canvasRef);
+  }
+
+  // The poster is uploaded only when the worker goes on to share, and once per design and size.
+  const uploadedLook = useRef<string | null>(null);
   const [sharePrepBusy, setSharePrepBusy] = useState(false);
   async function goToShare() {
-    if (sharePrepBusy) return;
+    if (sharePrepBusy || videoStatus) return;
+    const hasNewLook = styleId !== undefined || pickedSize !== undefined;
+    if (isVideo && Platform.OS === "web" && hasNewLook && !videoReady) {
+      // Otherwise an older video, with the previous design, would be shared.
+      toast.error(isTelugu ? "ముందుగా ఈ డిజైన్‌తో మీ వీడియో తయారు చేయండి." : "Make your video in this design first.");
+      return;
+    }
     setSharePrepBusy(true);
     try {
-      if (item?.type === "image" && !renderUploadedRef.current) {
-        renderUploadedRef.current = true;
+      if (item?.type === "image" && uploadedLook.current !== look) {
+        const dataUrl = await makePicture();
         await api(`/feed/${id}/render`, {
           method: "POST",
           body: JSON.stringify({
             deviceTier: detectTier(),
-            usedServerFallback: !personalizedDataUrl,
-            dataUrl: personalizedDataUrl ?? undefined,
+            usedServerFallback: !dataUrl,
+            dataUrl: dataUrl ?? undefined,
           }),
-        }).catch(() => undefined);
+        });
+        if (dataUrl) uploadedLook.current = look;
+        else toast.error(saveFailedMessage());
       }
+    } catch (e) {
+      // Sharing still works, but with the original poster.
+      toast.error(`${saveFailedMessage()} ${(e as Error).message}`);
     } finally {
       setSharePrepBusy(false);
-      router.push(`/share/${id}`);
+      // A phone adds the banner to a video on the share screen, so it needs the choice.
+      router.push({ pathname: "/share/[id]", params: { id, style: style.id, ...(sizeId && { size: sizeId }) } });
     }
   }
 
-  async function handleCaptureVideo() {
-    if (!item || videoCapturing) return;
-    const { captureVideoComposite } = await import("../../src/lib/composite.video.web");
-    setVideoCapturing(true);
-    setVideoProgress(0);
-    setVideoError(false);
-    setVideoDone(false);
+  async function makeVideo() {
+    if (!item || videoStatus) return;
+    const cancel = new AbortController();
+    cancelVideo.current = cancel;
+    const making = isTelugu ? "వీడియో తయారవుతోంది. ఈ స్క్రీన్ మూయకండి" : "Making your video. Keep this screen open";
+    setVideoError(undefined);
+    setVideoStatus({ label: making, progress: 0 });
     try {
-      const videoDataUrl = await captureVideoComposite({
+      const { captureVideoComposite } = await import("../../src/lib/composite.video.web");
+      const clip = await captureVideoComposite({
+        template,
+        person,
         sourceUrl: item.sourceUrl,
         photoUrl: user?.photoUrl,
-        name: bannerName,
-        designation: bannerDesignation,
-        booth: bannerArea,
-        aiLabel: t("common.aiLabelText"),
-        maxDurationSec: item.videoDurationSec ?? 60,
-        onProgress: setVideoProgress,
+        leaderPhotoUrl: item.leaderPhotoUrl,
+        maxDurationSec: item.videoDurationSec ?? VIDEO_MAX_SECONDS,
+        signal: cancel.signal,
+        onProgress: (progress) => setVideoStatus({ label: `${making} ${Math.round(progress * 100)}%`, progress }),
       });
-      if (videoDataUrl) {
-        await api(`/feed/${id}/render`, {
-          method: "POST",
-          body: JSON.stringify({ deviceTier: detectTier(), usedServerFallback: false, videoDataUrl }),
-        }).catch(() => undefined);
-        setVideoDone(true);
-        setPersonalizedVideoUrl(videoDataUrl);
-      } else {
-        setVideoError(true);
-      }
-    } catch {
-      setVideoError(true);
+      const video = await sendVideoBlob(api, clip, {
+        signal: cancel.signal,
+        onStep: (step) => setVideoStatus({ label: uploadStepLabel(step, isTelugu), progress: step.progress }),
+      });
+      await api(`/feed/${id}/render`, {
+        method: "POST",
+        body: JSON.stringify({ deviceTier: detectTier(), usedServerFallback: false, videoKey: video.key }),
+      });
+      setMadeVideo({ url: video.url, look });
+    } catch (e) {
+      if (!cancel.signal.aborted) setVideoError((e as Error).message);
     } finally {
-      setVideoCapturing(false);
+      setVideoStatus(null);
     }
   }
 
-  function handleDownload() {
-    const src = personalizedVideoUrl ?? personalizedDataUrl;
-    if (!src || Platform.OS !== "web") return;
-    const ext = personalizedVideoUrl ? "mp4" : "jpg";
-    const a = document.createElement("a");
-    a.href = src;
-    a.download = `mytrs-${id}.${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  async function handleDownload() {
+    try {
+      const url = isVideo ? videoReady : await makePicture();
+      if (!url) throw new Error(saveFailedMessage());
+      await downloadFile(url, `mytrs-${id}.${isVideo ? "mp4" : "png"}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   }
 
   const loadCaptions = async (title: string) => {
@@ -215,7 +196,7 @@ export default function Personalize() {
     try {
       const result = await api<{ captions: string[] }>("/ai/captions", {
         method: "POST",
-        body: JSON.stringify({ title, lang: user?.preferredLanguage ?? "te" }),
+        body: JSON.stringify({ title, lang: user?.preferredLanguage ?? "en" }),
       });
       setCaptions(result.captions ?? []);
       setCaptionIdx(0);
@@ -250,8 +231,8 @@ export default function Personalize() {
   if (error && !item) {
     return (
       <View style={st.center}>
-        <Stack.Screen options={{ title: t("personalize.title") }} />
-        <StateView  tone="error" dark title={t("personalize.title")} message={error} retryLabel={t("common.retry")} onRetry={reload} />
+        <Stack.Screen options={{ headerShown: true, title: t("personalize.title") }} />
+        <StateView  tone="error" title={t("personalize.title")} message={error} retryLabel={t("common.retry")} onRetry={reload} />
       </View>
     );
   }
@@ -259,103 +240,85 @@ export default function Personalize() {
   if (loading || !item) {
     return (
       <View style={st.wrap}>
-        <Stack.Screen options={{ title: t("personalize.title") }} />
-        <SkeletonBlock width={120} height={16} dark style={{ marginBottom: 14 }} />
-        <SkeletonBlock width="100%" height={420} rounded={radius.lg} dark style={{ maxWidth: 340 }} />
+        <Stack.Screen options={{ headerShown: true, title: t("personalize.title") }} />
+        <SkeletonBlock width={120} height={16} style={{ marginBottom: 14 }} />
+        <SkeletonBlock width="100%" height={420} rounded={radius.lg} style={{ maxWidth: 340 }} />
       </View>
     );
   }
 
   return (
     <ScrollView style={st.scroll} contentContainerStyle={st.wrap} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: isVideo ? "Personalize Video" : t("personalize.title") }} />
-
-      <View style={st.readyPill}>
-        <Text style={st.ready}>
-          {isVideo ? "🎬 Video creative" : "● " + t("personalize.ready")}
-        </Text>
-      </View>
+      <Stack.Screen options={{ headerShown: true, title: t("personalize.title") }} />
 
       {/* ── Preview ── */}
       {isVideo ? (
         <VideoPlayer
-          sourceUrl={item.sourceUrl}
+          sourceUrl={videoReady ?? item.sourceUrl}
           thumbnailUrl={item.thumbnailUrl}
           photoUrl={user?.photoUrl}
-          name={bannerName}
-          designation={bannerDesignation}
-          booth={bannerArea}
-          aiLabel={t("common.aiLabelText")}
+          leaderPhotoUrl={item.leaderPhotoUrl}
+          template={template}
+          person={person}
+          width={PREVIEW_WIDTH}
+          isFinished={!!videoReady}
           showControls
         />
       ) : (
-        <ImagePreview
-          sourceUrl={item.sourceUrl}
-          photoUrl={user?.photoUrl}
-          name={bannerName}
-          designation={bannerDesignation}
-          area={bannerArea}
-          aiLabel={t("common.aiLabelText")}
-          canvasRef={canvasRef}
-        />
-      )}
-
-      {/* Strip banner — shown as preview; captured on-device in BannerShareModal during share */}
-      {user && (
-        <View style={pb.stripWrap}>
-          <WorkerBanner
-            user={{
-              id: user.id,
-              name: user.name,
-              designation: user.designation,
-              photoUrl: user.photoUrl,
-              tier: user.tier,
-              area: user.area,
-              boothName: user.boothName,
-              orgUnitName: user.orgUnitName,
-            }}
-            width={340}
+        <View style={st.poster}>
+          <Poster
+            ref={canvasRef}
+            template={template}
+            person={person}
+            photoUrl={user?.photoUrl}
+            leaderPhotoUrl={item.leaderPhotoUrl}
+            backgroundUrl={item.sourceUrl}
+            onPhotoReady={markPreviewReady}
+            width={PREVIEW_WIDTH}
           />
         </View>
       )}
 
+      <StylePicker label={isTelugu ? "సైజు" : "Size"} styles={sizeOptions(isTelugu)} selectedId={sizeId} onSelect={setPickedSize} disabled={!!videoStatus || sharePrepBusy} />
+      <StylePicker label={isTelugu ? "డిజైన్" : "Design"} styles={styles} selectedId={style.id} onSelect={setStyleId} disabled={!!videoStatus || sharePrepBusy} />
+
       <Text style={st.fallbackNote}>
-        {isVideo ? "Your banner will be added when you share to Instagram." : t('personalize.fallbackNote')}
+        {!isVideo
+          ? t("personalize.fallbackNote")
+          : Platform.OS === "web"
+            ? isTelugu
+              ? "మీ పేరు, ఫోటోతో వీడియో తయారు చేయడానికి కింది బటన్ నొక్కండి."
+              : "Press the button below to make the video with your name and photo."
+            : isTelugu
+              ? "షేర్ చేసినప్పుడు మీ బ్యానర్ వీడియోపై వస్తుంది."
+              : "Your banner is added to the video when you share it."}
       </Text>
 
-      {/* ── Video capture: web-only canvas compositing ── */}
+      {/* ── Make the video: web only. Phones do it on the share screen. ── */}
       {isVideo && Platform.OS === "web" && (
         <View style={st.captureWrap}>
-          {videoCapturing ? (
-            <View style={st.progressWrap}>
-              <View style={[st.progressBar, { width: `${Math.round(videoProgress * 100)}%` as unknown as number }]} />
-              <Text style={st.progressText}>Personalising… {Math.round(videoProgress * 100)}%</Text>
-            </View>
-          ) : videoDone ? (
-            <View style={st.donePill}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Feather name="check" size={14} color={colors.success} />
-                <Text style={st.doneText}>Video personalised and ready to share</Text>
+          {videoStatus ? (
+            <>
+              <View style={st.progressWrap}>
+                <View style={[st.progressBar, { width: `${Math.round(videoStatus.progress * 100)}%` }]} />
+                <Text style={st.progressText}>{videoStatus.label}</Text>
               </View>
+              <Pressable accessibilityRole="button" onPress={() => cancelVideo.current?.abort()} style={st.cancelBtn}>
+                <Text style={st.cancelText}>{t("common.cancel")}</Text>
+              </Pressable>
+            </>
+          ) : videoReady ? (
+            <View style={[st.donePill, { flexDirection: "row", gap: 6 }]}>
+              <Feather name="check" size={16} color={colors.success} />
+              <Text style={st.doneText}>{isTelugu ? "మీ వీడియో సిద్ధం" : "Your video is ready to share"}</Text>
             </View>
           ) : (
-            <Pressable
-              onPress={handleCaptureVideo}
-              style={({ pressed }) => [st.captureBtn, { opacity: pressed ? 0.75 : 1 }]}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <Feather name={videoError ? "alert-triangle" : "video"} size={15} color="#fff" />
-                <Text style={st.captureBtnText}>
-                  {videoError ? "Retry personalise video" : "Personalise this video"}
-                </Text>
-              </View>
-            </Pressable>
+            <PrimaryButton
+              title={videoError ? t("common.retry") : isTelugu ? "నా వీడియో తయారు చేయండి" : "Make my video"}
+              onPress={() => void makeVideo()}
+            />
           )}
-          {videoError && !videoCapturing && (
-            <Text style={st.captionUnavailable}>
-              Could not record — video may be CORS-restricted. You can still share the original.
-            </Text>
-          )}
+          {videoError ? <Text style={st.captionUnavailable}>{videoError}</Text> : null}
         </View>
       )}
 
@@ -372,7 +335,7 @@ export default function Personalize() {
               onPress={() => void loadCaptions(item!.title)}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
             >
-              <Feather name="refresh-cw" size={14} color={colors.textMutedOnDark} />
+              <Feather name="refresh-cw" size={14} color={colors.textMuted} />
             </Pressable>
           )}
         </View>
@@ -400,7 +363,7 @@ export default function Personalize() {
             </Pressable>
             {captions.length > 1 && (
               <Pressable onPress={handleNextCaption} style={st.captionNextBtn}>
-                <Feather name="chevron-right" size={14} color={colors.textMutedOnDark} />
+                <Feather name="chevron-right" size={14} color={colors.textMuted} />
                 <Text style={st.captionNextText}>
                   Next variant ({captionIdx + 1}/{captions.length})
                 </Text>
@@ -415,17 +378,18 @@ export default function Personalize() {
           title={sharePrepBusy ? "…" : t("common.share")}
           onPress={() => void goToShare()}
         />
-        {(personalizedDataUrl || personalizedVideoUrl) && Platform.OS === "web" && (
+        {Platform.OS === "web" && (!isVideo || videoReady) ? (
           <Pressable
-            onPress={handleDownload}
+            accessibilityRole="button"
+            onPress={() => void handleDownload()}
             style={({ pressed }) => [st.downloadBtn, { opacity: pressed ? 0.75 : 1 }]}
           >
             <Feather name="download" size={16} color={colors.primary} />
             <Text style={st.downloadBtnText}>
-              {personalizedVideoUrl ? "Download video" : "Download image"}
+              {isVideo ? (isTelugu ? "వీడియో డౌన్‌లోడ్" : "Download video") : isTelugu ? "ఫోటో డౌన్‌లోడ్" : "Download image"}
             </Text>
           </Pressable>
-        )}
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -447,60 +411,16 @@ const st = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.bg },
   wrap: { padding: 16, alignItems: "center", paddingBottom: 40 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
-  readyPill: {
-    backgroundColor: "rgba(255,213,74,0.16)",
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    marginBottom: 14,
-  },
-  ready: { color: colors.gold, fontWeight: "700", fontSize: 13, fontFamily: fontFamily, lineHeight: lh(13) },
-  canvas: {
-    width: "100%",
-    maxWidth: 340,
-    aspectRatio: 9 / 16,
-    borderRadius: radius.lg,
-    overflow: "hidden",
-    backgroundColor: colors.bgElevated,
-  },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.22)" },
-  identity: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: "12%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  photoWrap: { borderRadius: 35, borderWidth: 3, borderColor: "#fff", overflow: "hidden" },
-  name: { color: "#fff", fontSize: 22, fontWeight: "700", textShadowColor: "#000", textShadowRadius: 6, fontFamily: fontFamily, lineHeight: lh(22) },
-  designation: { color: colors.gold, fontSize: 14, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(14) },
-  area: { color: "#fff", fontSize: 13, fontFamily: fontFamily, lineHeight: lh(13) },
-  aiBand: {
-    position: "absolute",
-    left: 0, right: 0, bottom: 0,
-    height: "7%",
-    backgroundColor: "rgba(0,0,0,0.62)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  aiText: { color: "#fff", fontSize: 11, fontWeight: "600", fontFamily: fontFamily, lineHeight: lh(11) },
-  fallbackNote: { color: colors.textMutedOnDark, fontSize: 12, marginVertical: 10, fontFamily: fontFamily, lineHeight: lh(12) },
+  poster: { borderRadius: radius.lg, overflow: "hidden" },
+  cancelBtn: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  cancelText: { color: colors.danger, fontSize: 14, fontWeight: "700", lineHeight: lh(14), fontFamily },
+  fallbackNote: {
+    marginTop: 12, color: colors.textMuted, fontSize: 12, marginVertical: 10, fontFamily: fontFamily, lineHeight: lh(12) },
   captureWrap: { width: "100%", maxWidth: 340, marginBottom: 12 },
-  captureBtn: {
-    height: 46,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-  },
-  captureBtnText: { color: "#fff", fontSize: 15, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(15) },
   progressWrap: {
     height: 46,
     borderRadius: radius.md,
-    backgroundColor: colors.bgElevated,
+    backgroundColor: colors.card,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
@@ -511,18 +431,18 @@ const st = StyleSheet.create({
     backgroundColor: colors.primary,
     opacity: 0.35,
   },
-  progressText: { color: colors.textOnDark, fontSize: 14, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(14) },
+  progressText: { color: colors.text, fontSize: 14, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(14) },
   donePill: {
     height: 46,
     borderRadius: radius.md,
-    backgroundColor: "rgba(34,197,94,0.15)",
+    backgroundColor: "#E3F4E8",
     borderWidth: 1,
     borderColor: colors.green,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 20,
   },
-  doneText: { color: colors.green, fontSize: 14, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(14) },
+  doneText: { color: colors.success, fontSize: 14, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(14) },
   captionWrap: { width: "100%", maxWidth: 340, marginBottom: 16 },
   captionHeader: {
     flexDirection: "row",
@@ -530,9 +450,9 @@ const st = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 8,
   },
-  captionLabel: { color: colors.gold, fontSize: 13, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(13) },
+  captionLabel: { color: colors.goldDark, fontSize: 13, fontWeight: "700", fontFamily: fontFamily, lineHeight: lh(13) },
   captionLoading: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12 },
-  captionUnavailable: { color: colors.textMutedOnDark, fontSize: 13, marginTop: 4, textAlign: "center", fontFamily: fontFamily, lineHeight: lh(13) },
+  captionUnavailable: { color: colors.textMuted, fontSize: 13, marginTop: 4, textAlign: "center", fontFamily: fontFamily, lineHeight: lh(13) },
   captionNextBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -541,30 +461,18 @@ const st = StyleSheet.create({
     paddingVertical: 4,
     alignSelf: "flex-end",
   },
-  captionNextText: { color: colors.textMutedOnDark, fontSize: 12, fontFamily: fontFamily, lineHeight: lh(12) },
+  captionNextText: { color: colors.textMuted, fontSize: 12, fontFamily: fontFamily, lineHeight: lh(12) },
   captionTextWrap: {
     marginTop: 12,
-    backgroundColor: colors.bgElevated,
+    backgroundColor: colors.card,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.borderOnDark,
+    borderColor: colors.border,
     padding: 12,
   },
   captionScroll: { maxHeight: 120 },
-  captionText: { color: colors.textOnDark, fontSize: 14, lineHeight: 22, fontFamily: fontFamily },
-  captionCopyHint: { color: colors.textMutedOnDark, fontSize: 11, marginTop: 8, textAlign: "right", fontFamily: fontFamily, lineHeight: lh(11) },
+  captionText: { color: colors.text, fontSize: 14, lineHeight: 22, fontFamily: fontFamily },
+  captionCopyHint: { color: colors.textMuted, fontSize: 12, marginTop: 8, textAlign: "right", fontFamily: fontFamily, lineHeight: lh(12) },
   btnWrap: { width: "100%", maxWidth: 340 },
 });
 
-const pb = StyleSheet.create({
-  stripWrap: {
-    marginTop: 2,
-    borderWidth: 1.5,
-    borderColor: colors.gold,
-    borderTopWidth: 0,
-    borderBottomLeftRadius: radius.sm,
-    borderBottomRightRadius: radius.sm,
-    overflow: "hidden",
-    alignSelf: "center",
-  },
-});

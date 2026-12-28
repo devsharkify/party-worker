@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -13,7 +13,10 @@ import { useTranslation } from "react-i18next";
 import { Image } from "expo-image";
 import { Feather } from "@expo/vector-icons";
 import { toast } from "sonner-native";
+import { VIDEO_MAX_BYTES, type FinishUploadDto, type UploadStep } from "@pw/shared";
 import { useAuth } from "../src/auth/auth-context";
+import { VideoEditor } from "../src/components/VideoEditor";
+import { sendVideoBlob, sendVideoFile, uploadStepLabel } from "../src/lib/video-upload";
 import { colors, fontFamily, lh, radius, shadow } from "../src/theme";
 
 const L = {
@@ -38,6 +41,11 @@ const L = {
     te: "గమనిక: నాయకుడు / HQ ఆమోదించిన తర్వాతే ఫీడ్‌లో కనిపిస్తుంది.",
     en: "Note: appears in the feed only after leader/HQ approval.",
   },
+  tooBig: { te: "వీడియో 500 MB కంటే తక్కువ ఉండాలి", en: "Choose a video under 500 MB" },
+  cancelled: { te: "పంపడం ఆపబడింది", en: "Sending stopped" },
+  cancel: { te: "ఆపండి", en: "Cancel" },
+  noPermission: { te: "ఫోటోల అనుమతి ఇవ్వండి (ఫోన్ సెట్టింగ్స్)", en: "Allow photo access in your phone settings" },
+  pickerFailed: { te: "గ్యాలరీ తెరవలేకపోయాం", en: "Could not open your gallery" },
   mySubs: { te: "నా సమర్పణలు చూడండి", en: "View my submissions" },
 };
 
@@ -47,12 +55,11 @@ interface Picked {
   kind: "image" | "video";
   /** Web File object, or native {uri,name,type} descriptor for FormData. */
   file: File | { uri: string; name: string; type: string };
-  durationSec?: number;
 }
 
 export default function SubmitContentScreen() {
   const { t, i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const ll = (k: keyof typeof L) => L[k][lang] ?? L[k].en;
   const { api } = useAuth();
   const router = useRouter();
@@ -61,19 +68,41 @@ export default function SubmitContentScreen() {
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<FinishUploadDto>({});
+  const [step, setStep] = useState<UploadStep | null>(null);
+  const cancelSend = useRef<AbortController | null>(null);
+
+  // Leaving the screen stops the sending.
+  useEffect(() => () => cancelSend.current?.abort(), []);
+
+  const previewUri = picked?.previewUri;
+  useEffect(() => {
+    if (Platform.OS !== "web" || !previewUri) return;
+    return () => URL.revokeObjectURL(previewUri);
+  }, [previewUri]);
+
+  function choose(next: Picked, sizeBytes?: number) {
+    if (next.kind === "video" && sizeBytes && sizeBytes > VIDEO_MAX_BYTES) return toast.error(ll("tooBig"));
+    setPicked(next);
+    setEdit({});
+  }
 
   function pickWeb() {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime";
+    input.accept = "image/jpeg,image/png,image/webp,video/*,.mkv,.avi";
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return;
-      setPicked({
-        previewUri: URL.createObjectURL(file),
-        kind: file.type.startsWith("video/") ? "video" : "image",
-        file,
-      });
+      choose(
+        {
+          previewUri: URL.createObjectURL(file),
+          // Some phones give no type for .mkv and .avi files.
+          kind: file.type.startsWith("image/") ? "image" : "video",
+          file,
+        },
+        file.size,
+      );
     };
     input.click();
   }
@@ -82,7 +111,7 @@ export default function SubmitContentScreen() {
     try {
       const ImagePicker = await import("expo-image-picker");
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return;
+      if (!perm.granted) return toast.error(ll("noPermission"));
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images", "videos"],
         quality: 0.9,
@@ -91,7 +120,7 @@ export default function SubmitContentScreen() {
       if (res.canceled || !asset) return;
       const kind = asset.type === "video" ? "video" : "image";
       const ext = kind === "video" ? "mp4" : "jpg";
-      setPicked({
+      choose({
         previewUri: asset.uri,
         kind,
         file: {
@@ -99,10 +128,9 @@ export default function SubmitContentScreen() {
           name: asset.fileName ?? `submission.${ext}`,
           type: asset.mimeType ?? (kind === "video" ? "video/mp4" : "image/jpeg"),
         },
-        durationSec: asset.duration ? Math.max(1, Math.round(asset.duration / 1000)) : undefined,
-      });
+      }, asset.fileSize);
     } catch {
-      /* picker unavailable (e.g. simulator) — nothing to do */
+      toast.error(ll("pickerFailed"));
     }
   }
 
@@ -117,58 +145,64 @@ export default function SubmitContentScreen() {
       return;
     }
     setBusy(true);
+    const cancel = new AbortController();
+    cancelSend.current = cancel;
     try {
-      // 1) upload the media file
-      const fd = new FormData();
-      fd.append("file", picked.file as Blob);
-      const up = await api<{ key: string }>("/creatives/upload", {
-        method: "POST",
-        body: fd,
-        // Don't set Content-Type — the runtime sets the multipart boundary.
-        headers: {},
-      });
-      // 2) create the pending submission
+      const media = picked.kind === "video" ? await sendVideo(picked, cancel.signal) : await sendPicture(picked);
       const cap = caption.trim();
       await api("/creatives/submit", {
         method: "POST",
         body: JSON.stringify({
           title: title.trim(),
           type: picked.kind,
-          sourceKey: up.key,
           captionVariants: { te: cap, en: cap },
-          ...(picked.kind === "video" && picked.durationSec
-            ? { videoDurationSec: picked.durationSec }
-            : {}),
+          ...media,
         }),
       });
       toast.success(ll("uploaded"));
       router.replace("/my-submissions");
     } catch (e) {
-      toast.error((e as Error).message ?? ll("failed"));
+      toast.error(cancel.signal.aborted ? ll("cancelled") : ((e as Error).message ?? ll("failed")));
     } finally {
       setBusy(false);
+      setStep(null);
     }
+  }
+
+  async function sendVideo({ file, previewUri: uri }: Picked, signal: AbortSignal) {
+    const options = { edit, signal, onStep: setStep };
+    const video = await (Platform.OS === "web" ? sendVideoBlob(api, file as File, options) : sendVideoFile(api, uri, options));
+    return { sourceKey: video.key, thumbnailKey: video.thumbnailKey, videoDurationSec: video.durationSec };
+  }
+
+  async function sendPicture({ file }: Picked) {
+    const fd = new FormData();
+    fd.append("file", file as Blob);
+    // No Content-Type here: the browser or phone adds the right one with its boundary.
+    const { key } = await api<{ key: string }>("/creatives/upload", { method: "POST", body: fd });
+    return { sourceKey: key };
   }
 
   return (
     <ScrollView style={st.wrap} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <Stack.Screen options={{ title: ll("title") }} />
+      <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
       <Text style={st.intro}>{ll("intro")}</Text>
 
       {/* Media picker / preview */}
       {picked ? (
-        <View style={st.previewWrap}>
-          <Image source={{ uri: picked.previewUri }} style={st.preview} contentFit="cover" />
+        <View style={{ gap: 12, marginBottom: 16 }}>
           {picked.kind === "video" ? (
-            <View style={st.playBadge}>
-              <Feather name="play" size={16} color="#fff" />
-            </View>
-          ) : null}
+            <VideoEditor uri={picked.previewUri} edit={edit} onChange={setEdit} isTelugu={lang === "te"} disabled={busy} />
+          ) : (
+            <Image source={{ uri: picked.previewUri }} style={st.preview} contentFit="contain" />
+          )}
           <Pressable
+            accessibilityRole="button"
+            disabled={busy}
             onPress={() => (Platform.OS === "web" ? pickWeb() : void pickNative())}
-            style={st.changeBtn}
+            style={[st.changeBtn, busy && { opacity: 0.45 }]}
           >
-            <Feather name="refresh-cw" size={13} color={colors.primary} />
+            <Feather name="refresh-cw" size={14} color={colors.primary} />
             <Text style={st.changeBtnText}>{ll("changeMedia")}</Text>
           </Pressable>
         </View>
@@ -208,6 +242,17 @@ export default function SubmitContentScreen() {
       >
         <Text style={st.primaryText}>{busy ? ll("submitting") : ll("submit")}</Text>
       </Pressable>
+      {step ? (
+        <View style={st.sending} accessibilityLiveRegion="polite">
+          <View style={st.track}>
+            <View style={[st.bar, { width: `${Math.round(step.progress * 100)}%` }]} />
+          </View>
+          <Text style={st.sendingText}>{uploadStepLabel(step, lang === "te")}</Text>
+          <Pressable accessibilityRole="button" onPress={() => cancelSend.current?.abort()} style={st.cancelBtn}>
+            <Text style={st.cancelText}>{ll("cancel")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <Text style={st.note}>{ll("note")}</Text>
 
       <Pressable onPress={() => router.push("/my-submissions")} style={st.linkRow}>
@@ -219,7 +264,7 @@ export default function SubmitContentScreen() {
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.cardMuted },
+  wrap: { flex: 1, backgroundColor: colors.bg },
   intro: { color: colors.textMuted, fontSize: 14, lineHeight: 20, marginBottom: 16, fontFamily },
   pickBox: {
     borderWidth: 2,
@@ -233,31 +278,25 @@ const st = StyleSheet.create({
     marginBottom: 16,
   },
   pickText: { color: colors.primary, fontWeight: "700", fontSize: 15, fontFamily, lineHeight: lh(15) },
-  previewWrap: { marginBottom: 16, borderRadius: radius.lg, overflow: "hidden", ...shadow },
-  preview: { width: "100%", aspectRatio: 16 / 9, backgroundColor: colors.bg },
-  playBadge: {
-    position: "absolute",
-    top: 10,
-    left: 10,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    borderRadius: 14,
-    width: 28,
-    height: 28,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  preview: { width: "100%", height: 320, borderRadius: radius.lg, backgroundColor: colors.bgDeep },
   changeBtn: {
-    position: "absolute",
-    right: 10,
-    bottom: 10,
+    alignSelf: "flex-start",
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     backgroundColor: "#fff",
     borderRadius: radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 14,
   },
+  sending: { marginTop: 14, gap: 8 },
+  track: { height: 8, borderRadius: 4, backgroundColor: colors.bgDeep, overflow: "hidden" },
+  bar: { height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  sendingText: { color: colors.text, fontSize: 14, fontWeight: "700", textAlign: "center", lineHeight: lh(14), fontFamily },
+  cancelBtn: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  cancelText: { color: colors.danger, fontSize: 14, fontWeight: "700", lineHeight: lh(14), fontFamily },
   changeBtnText: { color: colors.primary, fontWeight: "700", fontSize: 12, fontFamily },
   label: { fontWeight: "700", color: colors.textMuted, marginBottom: 6, fontFamily },
   input: {

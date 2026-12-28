@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, ForbiddenException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { PushService } from "../push/push.service";
+import { OrgService } from "../org/org.service";
+import type { AuthUser } from "../auth/auth.types";
 
 export interface RouteArea {
   address: string;
@@ -23,17 +25,20 @@ export class CanvassRoutesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly push: PushService,
+    private readonly org: OrgService,
   ) {}
 
-  async create(dto: CreateRouteDto, createdById: string) {
+  async create(dto: CreateRouteDto, actor: AuthUser) {
     const booth = await this.prisma.orgUnit.findUnique({ where: { id: dto.boothId } });
     if (!booth) throw new NotFoundException("Booth not found");
+    if (booth.type !== "booth") throw new BadRequestException("Routes can only be created for a booth.");
+    await this.org.assertManages(actor, dto.boothId);
 
     return this.prisma.canvassRoute.create({
       data: {
         boothId: dto.boothId,
         name: dto.name,
-        areas: dto.areas as object[],
+        areas: dto.areas.map((a) => ({ ...a })),
         status: "unassigned",
       },
       include: {
@@ -43,7 +48,8 @@ export class CanvassRoutesService {
     });
   }
 
-  async listByBooth(boothId: string) {
+  async listByBooth(actor: AuthUser, boothId: string) {
+    await this.org.assertManages(actor, boothId);
     return this.prisma.canvassRoute.findMany({
       where: { boothId },
       orderBy: { createdAt: "desc" },
@@ -54,12 +60,16 @@ export class CanvassRoutesService {
     });
   }
 
-  async assign(id: string, dto: AssignRouteDto) {
+  async assign(actor: AuthUser, id: string, dto: AssignRouteDto) {
     const route = await this.prisma.canvassRoute.findUnique({ where: { id } });
     if (!route) throw new NotFoundException("Route not found");
 
+    await this.org.assertManages(actor, route.boothId);
+    if (route.status === "completed") throw new BadRequestException("This route is already completed.");
+
     const worker = await this.prisma.user.findUnique({ where: { id: dto.workerId } });
     if (!worker) throw new NotFoundException("Worker not found");
+    await this.org.assertManages(actor, worker.orgUnitId);
 
     const updated = await this.prisma.canvassRoute.update({
       where: { id },

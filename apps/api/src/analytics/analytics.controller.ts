@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Query,
@@ -10,6 +11,8 @@ import { RolesGuard } from "../auth/roles.guard";
 import { Roles } from "../auth/roles.decorator";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
+import { OrgUnitType } from "@pw/shared";
+import { clampLimit } from "../common/limits";
 import { AnalyticsService } from "./analytics.service";
 import type {
   HeatmapRow,
@@ -34,7 +37,9 @@ export class AnalyticsController {
   getHeatmap(
     @Query("orgUnitType") orgUnitType?: string,
   ): Promise<HeatmapRow[]> {
-    return this.analytics.getHeatmap(orgUnitType ?? "constituency");
+    const type = OrgUnitType.safeParse(orgUnitType || "constituency");
+    if (!type.success) throw new BadRequestException("Unknown orgUnitType");
+    return this.analytics.getHeatmap(type.data);
   }
 
   /**
@@ -47,8 +52,7 @@ export class AnalyticsController {
   getTopCreatives(
     @Query("limit") limit?: string,
   ): Promise<TopCreativeRow[]> {
-    const n = limit ? parseInt(limit, 10) : 10;
-    return this.analytics.getTopCreatives(Number.isFinite(n) && n > 0 ? n : 10);
+    return this.analytics.getTopCreatives(clampLimit(limit, 10, 100));
   }
 
   /**

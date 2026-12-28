@@ -3,6 +3,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -10,15 +11,19 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
+import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../src/auth/auth-context";
 import { setLanguage } from "../src/i18n";
 import { PrimaryButton } from "../src/components/ui";
-import { colors, fontFamily, lh, radius, shadow } from "../src/theme";
+import { TRSLogo } from "../src/components/TRSLogo";
+import { colors, fontFamily, lh, radius, shadowLg } from "../src/theme";
 
 export default function Login() {
   const { t, i18n } = useTranslation();
   const { requestOtp, login } = useAuth();
   const router = useRouter();
+  const { top } = useSafeAreaInsets();
 
   const COUNTRY_CODE = "+91";
   const [digits, setDigits] = useState("");
@@ -61,9 +66,10 @@ export default function Login() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={{ flex: 1, backgroundColor: colors.bg }}
     >
-      <View style={st.wrap}>
+      <ScrollView contentContainerStyle={st.page} keyboardShouldPersistTaps="handled" bounces={false}>
+        <LinearGradient colors={[colors.primary, colors.primaryDark]} style={[st.hero, { paddingTop: top + 16 }]}>
         <View style={st.langRow}>
-          {(["te", "en"] as const).map((l) => (
+          {(["en", "te"] as const).map((l) => (
             <Pressable
               key={l}
               onPress={() => setLanguage(l)}
@@ -76,8 +82,12 @@ export default function Login() {
           ))}
         </View>
 
+        <View style={st.logo}>
+          <TRSLogo size={92} showBanner borderRadius={12} />
+        </View>
         <Text style={st.title}>{t("common.appName")}</Text>
         <Text style={st.subtitle}>{t("auth.loginSubtitle")}</Text>
+        </LinearGradient>
 
         <View style={st.card}>
           {step === "phone" ? (
@@ -92,7 +102,7 @@ export default function Login() {
                   onChangeText={(v) => setDigits(v.replace(/\D/g, "").slice(0, 10))}
                   keyboardType="number-pad"
                   placeholder={t("auth.phonePlaceholder")}
-                  placeholderTextColor="#94a3b8"
+                  placeholderTextColor={colors.textMuted}
                   style={[st.input, st.phoneInput]}
                   maxLength={10}
                   autoFocus
@@ -113,7 +123,7 @@ export default function Login() {
                 onChangeText={setCode}
                 keyboardType="number-pad"
                 placeholder={t("auth.otpPlaceholder")}
-                placeholderTextColor="#94a3b8"
+                placeholderTextColor={colors.textMuted}
                 style={st.input}
                 maxLength={6}
                 autoFocus
@@ -133,29 +143,47 @@ export default function Login() {
           )}
           {error ? <Text style={st.error}>{error}</Text> : null}
         </View>
-      </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, padding: 24, paddingTop: 80, justifyContent: "flex-start", maxWidth: 460, width: "100%", alignSelf: "center" },
-  langRow: { flexDirection: "row", gap: 8, justifyContent: "flex-end", marginBottom: 16 },
-  lang: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 1.5, borderColor: colors.border },
-  langActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  langText: { color: colors.textMuted, fontWeight: "600", fontSize: 14, fontFamily: fontFamily, lineHeight: lh(14) },
-  langTextActive: { color: "#fff", fontFamily: fontFamily },
-  title: { fontSize: 30, fontWeight: "700", color: colors.navy, textAlign: "center", marginTop: 0, fontFamily: fontFamily, lineHeight: lh(30) },
-  subtitle: { fontSize: 15, color: colors.textMuted, textAlign: "center", marginTop: 6, marginBottom: 28, fontFamily: fontFamily, lineHeight: lh(15) },
+  page: { flexGrow: 1, backgroundColor: colors.bg },
+  hero: {
+    alignItems: "center",
+    paddingHorizontal: 24,
+    paddingBottom: 72,
+    borderBottomLeftRadius: 36,
+    borderBottomRightRadius: 36,
+  },
+  langRow: {
+    alignSelf: "flex-end",
+    flexDirection: "row",
+    padding: 4,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  lang: { height: 36, justifyContent: "center", paddingHorizontal: 16, borderRadius: 18 },
+  langActive: { backgroundColor: "#fff" },
+  langText: { color: "#fff", fontWeight: "600", fontSize: 14, fontFamily, lineHeight: lh(14) },
+  langTextActive: { color: colors.primary },
+  logo: { marginTop: 28, marginBottom: 18 },
+  title: { fontSize: 32, fontWeight: "700", color: "#fff", textAlign: "center", fontFamily, lineHeight: lh(32) },
+  subtitle: { fontSize: 16, color: colors.textMutedOnDark, textAlign: "center", fontFamily, lineHeight: lh(16) },
+  // Rises over the navy so the form is the clear next step.
   card: {
-    backgroundColor: "#fff",
+    alignSelf: "center",
+    width: "90%",
+    maxWidth: 440,
+    marginTop: -44,
+    marginBottom: 32,
+    backgroundColor: colors.card,
     borderRadius: radius.xl,
     padding: 22,
-    borderWidth: 1.5,
-    borderColor: colors.primary + "44",
-    ...shadow,
+    ...shadowLg,
   },
-  label: { fontSize: 14, fontWeight: "700", color: colors.text, marginBottom: 8, fontFamily: fontFamily, lineHeight: lh(14) },
+  label: { fontSize: 14, fontWeight: "700", color: colors.text, marginBottom: 8, fontFamily, lineHeight: lh(14) },
   phoneRow: {
     flexDirection: "row",
     gap: 8,
@@ -166,7 +194,7 @@ const st = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 14,
-    height: 52,
+    height: 56,
     justifyContent: "center",
     backgroundColor: colors.cardMuted,
   },
@@ -174,11 +202,12 @@ const st = StyleSheet.create({
     fontSize: 18,
     fontWeight: "700",
     color: colors.text,
-    fontFamily: fontFamily,
+    fontFamily,
     lineHeight: lh(18),
   },
   phoneInput: {
     flex: 1,
+    minWidth: 0, // browsers give inputs a fixed minimum that overflows small screens
     marginBottom: 0,
   },
   input: {
@@ -186,15 +215,15 @@ const st = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 16,
-    height: 52,
+    height: 56,
     fontSize: 18,
     color: colors.text,
     marginBottom: 16,
     backgroundColor: "#fff",
-    fontFamily: fontFamily,
+    fontFamily,
   },
-  hint: { color: colors.textMuted, fontSize: 13, marginBottom: 12, fontFamily: fontFamily, lineHeight: lh(13) },
-  back: { color: colors.textMuted, textAlign: "center", fontWeight: "600", fontSize: 14, fontFamily: fontFamily, lineHeight: lh(14) },
-  otpSent: { color: colors.textMuted, fontSize: 13, textAlign: "center", marginTop: 14, fontFamily: fontFamily, lineHeight: lh(13) },
-  error: { color: colors.danger, marginTop: 14, textAlign: "center", fontWeight: "600", fontSize: 14, fontFamily: fontFamily, lineHeight: lh(14) },
+  hint: { color: colors.textMuted, fontSize: 13, marginBottom: 12, fontFamily, lineHeight: lh(13) },
+  back: { color: colors.textMuted, textAlign: "center", fontWeight: "600", fontSize: 14, fontFamily, lineHeight: lh(14) },
+  otpSent: { color: colors.textMuted, fontSize: 13, textAlign: "center", marginTop: 14, fontFamily, lineHeight: lh(13) },
+  error: { color: colors.danger, marginTop: 14, textAlign: "center", fontWeight: "600", fontSize: 14, fontFamily, lineHeight: lh(14) },
 });

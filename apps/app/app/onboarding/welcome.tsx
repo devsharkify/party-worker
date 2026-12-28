@@ -1,16 +1,18 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { PrimaryButton } from "../../src/components/ui";
+import { LinearGradient } from "expo-linear-gradient";
 import { TRSLogo } from "../../src/components/TRSLogo";
-import { colors, fontFamily, fontWeight, lh, radius, shadow } from "../../src/theme";
+import { colors, fontFamily, lh, radius } from "../../src/theme";
 
 export default function Welcome() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const te = i18n.language === "te";
   const router = useRouter();
 
   return (
+    <LinearGradient colors={[colors.primary, colors.primaryDark]} style={{ flex: 1 }}>
     <SafeAreaView style={st.safe}>
       <View style={st.wrap}>
         <View style={st.logoSection}>
@@ -18,25 +20,27 @@ export default function Welcome() {
             <TRSLogo size={120} showBanner borderRadius={10} />
           </View>
           <Text style={st.appName}>myTRS</Text>
-          <View style={st.taglineCard}>
-            <Text style={st.taglineTe}>{t("onboarding.welcomeTaglineTe")}</Text>
-            <Text style={st.taglineEn}>{t("onboarding.welcomeTaglineEn")}</Text>
-          </View>
+          <Text style={st.taglineMain}>{t(te ? "onboarding.welcomeTaglineTe" : "onboarding.welcomeTaglineEn")}</Text>
+          <Text style={st.taglineOther}>{t(te ? "onboarding.welcomeTaglineEn" : "onboarding.welcomeTaglineTe")}</Text>
         </View>
 
         <View style={st.bottom}>
-          <PrimaryButton
-            title={t("onboarding.getStarted")}
+          <Pressable
             onPress={() => router.push("./setup-profile")}
-          />
+            accessibilityRole="button"
+            style={({ pressed }) => [st.start, pressed && { opacity: 0.88 }]}
+          >
+            <Text style={st.startText}>{t("onboarding.getStarted")}</Text>
+          </Pressable>
         </View>
       </View>
     </SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const st = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  safe: { flex: 1 },
   wrap: {
     flex: 1,
     paddingHorizontal: 28,
@@ -49,7 +53,7 @@ const st = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 16,
+    gap: 6,
   },
   logoWrap: {
     alignSelf: "center",
@@ -60,43 +64,18 @@ const st = StyleSheet.create({
     shadowOffset: { width: 0, height: 5 },
     elevation: 8,
   },
-  appName: {
-    fontSize: 34,
-    fontWeight: fontWeight.heavy,
-    color: colors.primary,
-    textAlign: "center",
-    letterSpacing: 2,
-    fontFamily: fontFamily,
-    lineHeight: lh(34),
-  },
-  taglineCard: {
-    marginTop: 8,
-    backgroundColor: colors.navy,
-    borderRadius: radius.lg,
-    paddingVertical: 18,
-    paddingHorizontal: 28,
-    alignItems: "center",
-    borderWidth: 2,
-    borderColor: colors.primary,
-    ...shadow,
-  },
-  taglineTe: {
-    fontSize: 22,
-    fontWeight: fontWeight.bold,
+  appName: { fontSize: 20, fontWeight: "600", color: colors.textMutedOnDark, fontFamily, lineHeight: lh(20) },
+  taglineMain: {
+    fontSize: 38,
+    fontWeight: "700",
     color: colors.textOnDark,
     textAlign: "center",
-    marginBottom: 6,
-    fontFamily: fontFamily,
-    lineHeight: lh(22),
+    fontFamily,
+    lineHeight: lh(38),
   },
-  taglineEn: {
-    fontSize: 15,
-    fontWeight: fontWeight.semibold,
-    color: colors.textMutedOnDark,
-    textAlign: "center",
-    fontFamily: fontFamily,
-    lineHeight: lh(15),
-  },
+  taglineOther: { fontSize: 17, color: colors.textMutedOnDark, textAlign: "center", fontFamily, lineHeight: lh(17) },
+  start: { height: 56, borderRadius: radius.md, alignItems: "center", justifyContent: "center", backgroundColor: colors.gold },
+  startText: { fontSize: 18, fontWeight: "700", color: colors.primaryDark, fontFamily, lineHeight: lh(18) },
   bottom: {
     width: "100%",
     paddingTop: 16,

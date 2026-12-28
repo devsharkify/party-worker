@@ -11,7 +11,7 @@ import { colors, radius } from "../theme";
 export function QrPayload({
   value,
   size = 132,
-  color = colors.bg,
+  color = colors.primaryDark,
 }: {
   value: string;
   size?: number;
@@ -58,10 +58,10 @@ const s = StyleSheet.create({
     padding: 10,
   },
   fallback: { alignItems: "center", justifyContent: "center", padding: 6 },
-  fallbackLabel: { fontSize: 10, fontWeight: "700", color: colors.textMuted, letterSpacing: 1 },
+  fallbackLabel: { fontSize: 12, fontWeight: "700", color: colors.textMuted, letterSpacing: 1 },
   fallbackText: {
     fontFamily: "monospace",
-    fontSize: 10,
+    fontSize: 12,
     color: colors.text,
     textAlign: "center",
     marginTop: 4,

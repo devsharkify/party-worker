@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import Redis from "ioredis";
 import { APP_ENV, type Env } from "../config/env";
@@ -61,7 +62,8 @@ export class RedisRateLimitStore implements OnModuleDestroy {
     const now = Date.now();
     if (this.redis && this.redisHealthy) {
       try {
-        const member = `${now}-${Math.floor(now * 1000) % 1000}`;
+        // Must be unique per request: a repeated member would be counted once.
+        const member = `${now}-${randomUUID()}`;
         const results = await this.redis
           .multi()
           .zremrangebyscore(key, 0, now - windowMs)

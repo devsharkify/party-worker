@@ -1,6 +1,8 @@
 export interface Env {
   API_BASE_URL: string;
   CF_WEBHOOK_SECRET: string;
+  /** Where non-link paths are sent. Unset = 404. */
+  SITE_URL?: string;
 }
 
 /**
@@ -85,10 +87,12 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    // Only handle /r/:token — everything else bounces to the main site.
+    // Only handle /r/:token — everything else bounces to the main site, if one is set.
     const match = url.pathname.match(/^\/r\/([^/]+)\/?$/);
     if (!match) {
-      return Response.redirect("https://yourparty.com", 302);
+      return env.SITE_URL
+        ? Response.redirect(env.SITE_URL, 302)
+        : new Response("Not found", { status: 404 });
     }
 
     const token = match[1];

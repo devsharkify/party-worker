@@ -14,7 +14,8 @@ import { Feather } from "@expo/vector-icons";
 import { useAuth } from "../../src/auth/auth-context";
 import { PrimaryButton } from "../../src/components/ui";
 import { API_URL } from "../../src/config";
-import { colors, radius, shadow } from "../../src/theme";
+import { TRSLogo } from "../../src/components/TRSLogo";
+import { colors, fontFamily, radius, shadow } from "../../src/theme";
 
 /** Fetch wrapper for public (unauthenticated) invite endpoints. */
 function publicFetch(path: string, opts: RequestInit = {}) {
@@ -54,9 +55,9 @@ const L = {
   phoneErr: "సరైన 10 అంకెల ఫోన్ నంబర్ ఇవ్వండి.",
   acceptFail: "ఆహ్వానం స్వీకరించడం విఫలమైంది.",
   accept: "అంగీకరించి చేరండి",
-  otpHint: "అంగీకరించిన తర్వాత మీ ఫోన్‌కు OTP వస్తుంది.",
+  otpHint: "అంగీకరించిన తర్వాత, ఇదే నంబర్‌తో లాగిన్ అయి OTP పొందండి.",
   welcome: "స్వాగతం!",
-  welcomeBody: "మీ ఖాతా సృష్టించబడింది. లాగిన్ పూర్తి చేయడానికి మీ ఫోన్‌లో OTP చూడండి.",
+  welcomeBody: "మీ ఖాతా సృష్టించబడింది. ఇదే ఫోన్ నంబర్‌తో లాగిన్ అవ్వండి.",
 };
 
 type ScreenState = "loading" | "ready" | "error" | "submitting" | "done";
@@ -89,6 +90,8 @@ export default function AcceptInvite() {
         return res.json() as Promise<InviteStatus>;
       })
       .then((data) => {
+        // Unknown, used and expired links come back as 200 with valid: false.
+        if (!data.valid) throw new Error(L.unavailableBody);
         setInvite(data);
         setState("ready");
       })
@@ -140,8 +143,8 @@ export default function AcceptInvite() {
       style={{ flex: 1, backgroundColor: colors.bg }}
     >
       <View style={st.wrap}>
-        <View style={st.logoRing}>
-          <Text style={st.logo}>★</Text>
+        <View style={st.logo}>
+          <TRSLogo size={84} showBanner borderRadius={12} />
         </View>
         <Text style={st.title}>myTRS</Text>
 
@@ -154,7 +157,7 @@ export default function AcceptInvite() {
 
         {state === "error" && (
           <View style={st.card}>
-            <Feather name="alert-triangle" size={40} color={colors.danger} />
+            <Feather name="alert-triangle" size={40} color={colors.danger} style={{ alignSelf: "center", marginBottom: 10 }} />
             <Text style={st.errorHeading}>{L.unavailable}</Text>
             <Text style={st.errorBody}>
               {errorMsg ?? L.unavailableBody}
@@ -182,7 +185,7 @@ export default function AcceptInvite() {
               value={name}
               onChangeText={setName}
               placeholder={L.namePh}
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={colors.textMuted}
               style={st.input}
               returnKeyType="next"
               editable={state !== "submitting"}
@@ -194,7 +197,7 @@ export default function AcceptInvite() {
               onChangeText={setPhone}
               keyboardType="phone-pad"
               placeholder="+91XXXXXXXXXX"
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={colors.textMuted}
               style={st.input}
               maxLength={13}
               returnKeyType="done"
@@ -218,7 +221,7 @@ export default function AcceptInvite() {
 
         {state === "done" && (
           <View style={st.card}>
-            <Feather name="check-circle" size={40} color={colors.success} />
+            <Feather name="check-circle" size={40} color={colors.success} style={{ alignSelf: "center", marginBottom: 10 }} />
             <Text style={st.successHeading}>{L.welcome}</Text>
             <Text style={st.successBody}>
               {L.welcomeBody}
@@ -239,53 +242,40 @@ const st = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
   },
-  logoRing: {
-    alignSelf: "center",
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: "rgba(255,153,51,0.14)",
-    borderWidth: 2,
-    borderColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logo: { fontSize: 44, textAlign: "center", color: colors.primary, lineHeight: 52 },
+  logo: { alignSelf: "center" },
   title: {
-    fontSize: 30,
+    fontSize: 30, fontFamily,
     fontWeight: "700",
-    color: "#fff",
+    color: colors.text,
     textAlign: "center",
     marginTop: 14,
     marginBottom: 28,
   },
   center: { alignItems: "center", gap: 14 },
-  loadingText: { color: colors.textMutedOnDark, fontSize: 15 },
+  loadingText: { color: colors.textMuted, fontSize: 15 },
   card: {
     backgroundColor: "#fff",
     borderRadius: radius.xl,
     padding: 22,
     ...shadow,
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
   },
   // Invite ready state
   inviteHeading: {
-    fontSize: 22,
+    fontSize: 22, fontFamily,
     fontWeight: "700",
     color: colors.text,
     textAlign: "center",
     marginBottom: 6,
   },
   inviteBody: {
-    fontSize: 16,
+    fontSize: 16, fontFamily,
     color: colors.textMuted,
     textAlign: "center",
     lineHeight: 24,
   },
   highlight: { color: colors.primary, fontWeight: "700" },
   inviter: {
-    fontSize: 13,
+    fontSize: 13, fontFamily,
     color: colors.textMuted,
     textAlign: "center",
     marginTop: 6,
@@ -295,37 +285,37 @@ const st = StyleSheet.create({
     backgroundColor: colors.border,
     marginVertical: 18,
   },
-  label: { fontSize: 14, fontWeight: "700", color: colors.text, marginBottom: 8 },
+  label: { fontSize: 14, fontFamily, fontWeight: "700", color: colors.text, marginBottom: 8 },
   input: {
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 16,
     height: 52,
-    fontSize: 18,
+    fontSize: 18, fontFamily,
     color: colors.text,
     marginBottom: 16,
     backgroundColor: "#fff",
   },
-  fieldError: { color: colors.danger, fontSize: 13, marginBottom: 12, fontWeight: "600" },
+  fieldError: { color: colors.danger, fontSize: 13, fontFamily, marginBottom: 12, fontWeight: "600" },
   hint: {
     color: colors.textMuted,
-    fontSize: 12,
+    fontSize: 12, fontFamily,
     textAlign: "center",
     marginTop: 14,
     lineHeight: 18,
   },
   // Error state
-  errorIcon: { fontSize: 36, textAlign: "center", marginBottom: 10 },
+  errorIcon: { fontSize: 36, fontFamily, textAlign: "center", marginBottom: 10 },
   errorHeading: {
-    fontSize: 20,
+    fontSize: 20, fontFamily,
     fontWeight: "700",
     color: colors.text,
     textAlign: "center",
     marginBottom: 8,
   },
   errorBody: {
-    fontSize: 15,
+    fontSize: 15, fontFamily,
     color: colors.textMuted,
     textAlign: "center",
     lineHeight: 22,
@@ -334,16 +324,16 @@ const st = StyleSheet.create({
   backLink: { alignSelf: "center" },
   backLinkText: { color: colors.primary, fontWeight: "700", fontSize: 15 },
   // Success state
-  successIcon: { fontSize: 44, textAlign: "center", marginBottom: 10 },
+  successIcon: { fontSize: 44, fontFamily, textAlign: "center", marginBottom: 10 },
   successHeading: {
-    fontSize: 22,
+    fontSize: 22, fontFamily,
     fontWeight: "700",
     color: colors.text,
     textAlign: "center",
     marginBottom: 8,
   },
   successBody: {
-    fontSize: 15,
+    fontSize: 15, fontFamily,
     color: colors.textMuted,
     textAlign: "center",
     lineHeight: 22,

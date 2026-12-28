@@ -22,7 +22,13 @@ import type { AuthUser } from "../auth/auth.types";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { CreativesService } from "./creatives.service";
 
-const certifySchema = z.object({ mcmcCertId: z.string().min(3) });
+const certifySchema = z.object({ mcmcCertId: z
+    .string()
+    .trim()
+    .min(5)
+    .max(100)
+    .refine((v) => !v.endsWith("/"), "Enter the full certificate ID"),
+});
 
 const submitSchema = z.object({
   title: z.string().min(1),
@@ -142,7 +148,7 @@ export class CreativesController {
       throw new BadRequestException(`Unsupported file type: ${file.mimetype}`);
     }
     const buffer: Buffer = await file.toBuffer();
-    return this.creatives.storeUpload(buffer, file.mimetype, file.filename);
+    return this.creatives.storeUpload(buffer, file.mimetype);
   }
 
   @Post()

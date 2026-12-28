@@ -19,8 +19,10 @@ interface FakeUser {
 }
 
 function makePrisma(user: FakeUser) {
-  // $transaction just resolves the passed array (the ops are already vi.fn promises).
-  return {
+  // $transaction runs the callback against the same fake; the last scored entry
+  // stands in for "when was this worker last active".
+  const lastActiveAt = (user as { lastActiveAt?: Date }).lastActiveAt;
+  const prisma = {
     user: {
       findUniqueOrThrow: vi.fn().mockResolvedValue(user),
       update: vi.fn().mockReturnValue("user.update.op"),
@@ -29,9 +31,13 @@ function makePrisma(user: FakeUser) {
     },
     scoreEntry: {
       create: vi.fn().mockReturnValue("scoreEntry.create.op"),
+      findFirst: vi.fn().mockResolvedValue(lastActiveAt ? { createdAt: lastActiveAt } : null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    $transaction: vi.fn().mockResolvedValue([]),
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $transaction: vi.fn(async (arg: any) => (typeof arg === "function" ? arg(prisma) : [])),
   };
+  return prisma;
 }
 
 function makeOrg() {

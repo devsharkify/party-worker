@@ -1,7 +1,10 @@
 import { InjectQueue } from "@nestjs/bullmq";
-import { Injectable, Logger, type OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import type { Queue } from "bullmq";
 import { JOB_NAMES, JOBS_QUEUE } from "./jobs.processor";
+
+/** How long to wait before trying again when Redis was unreachable. */
+const RETRY_MS = 30_000;
 
 /** Repeatable schedules registered on boot: interval (every) or cron (pattern). */
 type Repeat = { every: number } | { pattern: string; tz: string };
@@ -43,33 +46,45 @@ const SCHEDULES: ReadonlyArray<{ id: string; name: string; repeat: Repeat }> = [
  * Hardening:
  *  - When NODE_ENV==='test' we skip registration entirely so the test runner
  *    (and CI) never need a live Redis and never hang waiting on one.
- *  - All registration is wrapped in try/catch + Logger so a Redis outage at
- *    boot is logged and tolerated rather than crashing application startup.
+ *  - Registration runs in the background: BullMQ waits for Redis without a time
+ *    limit, so awaiting it here would keep the whole API from starting during a
+ *    Redis outage. A failed attempt is logged and tried again.
  */
 @Injectable()
-export class QueueScheduler implements OnModuleInit {
+export class QueueScheduler implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(QueueScheduler.name);
+  private retryTimer: NodeJS.Timeout | undefined;
+  private stopped = false;
 
   constructor(@InjectQueue(JOBS_QUEUE) private readonly queue: Queue) {}
 
-  async onModuleInit(): Promise<void> {
+  onModuleInit(): void {
     if (process.env.NODE_ENV === "test") {
       this.logger.log("Test mode: skipping BullMQ scheduler registration");
       return;
     }
+    void this.registerWithRetry();
+  }
+
+  onModuleDestroy(): void {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+  }
+
+  private async registerWithRetry(): Promise<void> {
     try {
       await this.registerSchedules();
       this.logger.log(
         `Registered ${SCHEDULES.length} repeatable job scheduler(s) on "${JOBS_QUEUE}"`,
       );
     } catch (err) {
-      // Most likely Redis is unreachable. Tolerate it: the API still boots and
-      // serves HTTP; schedulers can be (re)registered on the next restart once
-      // Redis is back.
+      if (this.stopped) return;
       this.logger.error(
         `Failed to register BullMQ schedulers (is Redis up?): ${(err as Error).message}`,
         (err as Error).stack,
       );
+      this.retryTimer = setTimeout(() => void this.registerWithRetry(), RETRY_MS);
+      this.retryTimer.unref();
     }
   }
 

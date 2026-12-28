@@ -1,12 +1,11 @@
 "use client";
 /**
  * VotersSection — HQ voter-roll management.
- * Six tabs: Roll · Field · Import · Stats · Surveys · Access.
- * Roll lives here; Field is in voters-field.tsx, Import is in
- * voters-import.tsx and Stats/Surveys/Access are in voters-insights.tsx.
+ * Roll lives here; every other tab has its own voters-*.tsx file.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdmin } from "./admin-auth";
+import { LoadError } from "./load-error";
 import { EmptyState, SkeletonRow, useToast } from "./ui";
 import {
   type ApiFn,
@@ -28,6 +27,9 @@ import {
 import { VoterAccessTab, VoterStatsTab, VoterSurveysTab } from "./voters-insights";
 import { VoterImportTab } from "./voters-import";
 import { VoterFieldTab } from "./voters-field";
+import { VoterFilesTab } from "./voters-files";
+import { VoterMapTab } from "./voters-map";
+import { SurveyChecksTab, VoterRevisitTab } from "./voters-followup";
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 400;
@@ -36,13 +38,24 @@ const SEARCH_DEBOUNCE_MS = 400;
 /* Section shell + tab bar                                             */
 /* ================================================================== */
 
-type VoterTab = "roll" | "field" | "import" | "stats" | "surveys" | "access";
+type VoterTab =
+  | "roll"
+  | "revisit"
+  | "map"
+  | "field"
+  | "import"
+  | "files"
+  | "stats"
+  | "surveys"
+  | "checks"
+  | "access";
 
 export function VotersSection() {
-  const { api } = useAdmin();
+  const { api, download } = useAdmin();
   const [access, setAccess] = useState<VotersAccess | null>(null);
   const [accessError, setAccessError] = useState<string>();
   const [units, setUnits] = useState<VoterUnit[] | null>(null);
+  const [unitsError, setUnitsError] = useState<string>();
   const [tab, setTab] = useState<VoterTab>("roll");
 
   useEffect(() => {
@@ -57,8 +70,11 @@ export function VotersSection() {
       try {
         const u = await api<VoterUnit[]>("/voters/units");
         if (!cancelled) setUnits(u);
-      } catch {
-        if (!cancelled) setUnits([]);
+      } catch (e) {
+        if (!cancelled) {
+          setUnitsError((e as Error).message);
+          setUnits([]);
+        }
       }
     })();
     return () => {
@@ -69,10 +85,14 @@ export function VotersSection() {
   const tabs = useMemo(() => {
     const all: { id: VoterTab; label: string }[] = [
       { id: "roll", label: "Roll" },
+      { id: "revisit", label: "Visit again" },
+      { id: "map", label: "Map" },
       { id: "field", label: "Field" },
       { id: "import", label: "Import" },
+      { id: "files", label: "Slips & Excel" },
       { id: "stats", label: "Stats" },
       { id: "surveys", label: "Surveys" },
+      { id: "checks", label: "Survey check" },
       { id: "access", label: "Access" },
     ];
     if (!access) return all;
@@ -120,7 +140,13 @@ export function VotersSection() {
         })}
       </div>
 
+      {unitsError ? <LoadError message={`Unit list: ${unitsError}`} /> : null}
+
       {tab === "roll" ? <RollTab api={api} units={units} /> : null}
+      {tab === "revisit" ? <VoterRevisitTab api={api} units={units} /> : null}
+      {tab === "map" ? <VoterMapTab api={api} units={units} /> : null}
+      {tab === "files" ? <VoterFilesTab download={download} units={units} /> : null}
+      {tab === "checks" ? <SurveyChecksTab api={api} units={units} /> : null}
       {tab === "field" ? <VoterFieldTab api={api} /> : null}
       {tab === "import" ? <VoterImportTab api={api} units={units} /> : null}
       {tab === "stats" ? <VoterStatsTab api={api} /> : null}
@@ -144,6 +170,7 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<VoterListResponse | null>(null);
   const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string>();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulkStatus, setBulkStatus] = useState<VotingStatus>("green");
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -167,6 +194,7 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
   const load = useCallback(async () => {
     const mySeq = ++seq.current;
     setListLoading(true);
+    setListError(undefined);
     try {
       const query = buildQuery({
         orgUnitId: selectedUnitId,
@@ -181,6 +209,7 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
     } catch (e) {
       if (seq.current === mySeq) {
         setData({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE });
+        setListError((e as Error).message);
         toast(`Failed to load voters: ${(e as Error).message}`, "error");
       }
     } finally {
@@ -334,7 +363,7 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
             <button
               onClick={applyBulk}
               disabled={bulkBusy}
-              className="rounded-lg bg-saffron px-4 py-1.5 text-sm font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+              className="rounded-lg bg-saffron px-4 py-1.5 text-sm font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
             >
               {bulkBusy ? "Applying…" : "Apply status"}
             </button>
@@ -354,6 +383,8 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
               <SkeletonRow key={i} />
             ))}
           </div>
+        ) : listError ? (
+          <LoadError message={listError} onRetry={() => void load()} />
         ) : !data || data.items.length === 0 ? (
           <EmptyState
             glyph="🗳️"
@@ -365,7 +396,7 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
             <div className="overflow-x-auto">
               <table className={`w-full text-sm ${listLoading ? "opacity-60" : ""}`}>
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                     <th className="px-3 py-3">
                       <input
                         type="checkbox"
@@ -409,7 +440,7 @@ function RollTab({ api, units }: { api: ApiFn; units: VoterUnit[] | null }) {
                           title="View change history"
                           className="block text-left"
                         >
-                          <div className="font-bold text-slate-900 hover:text-navy hover:underline">
+                          <div className="min-w-[9rem] font-bold text-slate-900 hover:text-navy hover:underline">
                             {v.nameEn}
                           </div>
                           {v.nameTe ? (
@@ -612,7 +643,7 @@ function UnitTreePanel({
           >
             {unit.name}
           </button>
-          <span className="shrink-0 text-[10px] font-bold text-slate-400">
+          <span className="shrink-0 text-xs font-bold text-slate-400">
             {unit.voterCount.toLocaleString()}
           </span>
         </div>

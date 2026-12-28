@@ -13,6 +13,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../src/components/ScreenHeader";
 import { useAuth } from "../src/auth/auth-context";
 import { StateView } from "../src/components/StateView";
 import { RowSkeleton, SkeletonBlock } from "../src/components/Skeleton";
@@ -90,7 +91,7 @@ export default function BoothHealthScreen() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const params = useLocalSearchParams<{ orgUnitId?: string }>();
   const orgUnitId = params.orgUnitId ?? "";
 
@@ -134,13 +135,7 @@ export default function BoothHealthScreen() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       {loading ? (
         <View style={{ padding: 16 }}>
@@ -396,12 +391,6 @@ function MetricBar({ label, pct, color }: { label: string; pct: number; color: s
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
 
   /* Summary */
   summaryCard: {
@@ -420,7 +409,7 @@ const st = StyleSheet.create({
   },
   summaryStat: { alignItems: "center" },
   summaryStatValue: { color: "#fff", fontSize: 16, fontWeight: "700", fontFamily, lineHeight: lh(16) },
-  summaryStatLabel: { color: colors.textMutedOnDark, fontSize: 11, fontFamily, lineHeight: lh(11), marginTop: 2 },
+  summaryStatLabel: { color: colors.textMutedOnDark, fontSize: 12, fontFamily, lineHeight: lh(12), marginTop: 2 },
 
   /* Filter */
   filterRow: { flexDirection: "row", gap: 8, marginTop: 16 },
@@ -447,7 +436,7 @@ const st = StyleSheet.create({
   cardTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   cardName: { flex: 1, fontSize: 15, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(15) },
   severityPill: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  severityPillText: { fontSize: 11, fontWeight: "700", fontFamily, lineHeight: lh(11) },
+  severityPillText: { fontSize: 12, fontWeight: "700", fontFamily, lineHeight: lh(12) },
 
   metricRow: { flexDirection: "row", gap: 8, marginTop: 12 },
   metricChip: {
@@ -455,14 +444,14 @@ const st = StyleSheet.create({
     paddingVertical: 8, paddingHorizontal: 4, alignItems: "center",
   },
   metricChipValue: { fontSize: 14, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(14) },
-  metricChipLabel: { fontSize: 10, color: colors.textMuted, fontFamily, lineHeight: lh(10), marginTop: 2 },
+  metricChipLabel: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12), marginTop: 2 },
 
   reasonRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
   reasonChip: {
     backgroundColor: colors.goldSoft, borderRadius: radius.pill,
     paddingHorizontal: 10, paddingVertical: 5,
   },
-  reasonChipText: { fontSize: 11, fontWeight: "600", color: colors.goldDark, fontFamily, lineHeight: lh(11) },
+  reasonChipText: { fontSize: 12, fontWeight: "600", color: colors.goldDark, fontFamily, lineHeight: lh(12) },
 
   expandHint: { alignItems: "center", marginTop: 6 },
 

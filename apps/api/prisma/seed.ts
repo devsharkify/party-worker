@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
-import { tierForReputation, type TemplateZone } from "@pw/shared";
+import { DEFAULT_TEMPLATE, tierForReputation } from "@pw/shared";
 
 const prisma = new PrismaClient();
 
@@ -39,6 +39,11 @@ const PHOTO = (seed: string) =>
   `https://api.dicebear.com/9.x/avataaars/png?seed=${encodeURIComponent(seed)}`;
 
 async function main() {
+  // This script deletes everything first. It must never touch a real party's data.
+  const real = await prisma.user.count({ where: { NOT: { phone: { startsWith: "+91900000" } } } });
+  if (process.env.NODE_ENV === "production" || real > 0) {
+    throw new Error("Refusing to seed: this would erase a database that is in use.");
+  }
   console.log("Seeding...");
   await clearAll();
 
@@ -208,20 +213,12 @@ async function main() {
   });
 
   // --- Template ---
-  const zones: TemplateZone[] = [
-    { id: "photo", kind: "photo", x: 0.06, y: 0.62, w: 0.26, h: 0.26, rotation: 0, shape: "circle" },
-    { id: "name", kind: "name", x: 0.35, y: 0.66, w: 0.6, h: 0.08, rotation: 0, fontSize: 54, color: "#ffffff", align: "left" },
-    { id: "designation", kind: "designation", x: 0.35, y: 0.74, w: 0.6, h: 0.05, rotation: 0, fontSize: 30, color: "#ffd54a", align: "left" },
-    { id: "booth", kind: "booth", x: 0.35, y: 0.80, w: 0.6, h: 0.05, rotation: 0, fontSize: 28, color: "#ffffff", align: "left" },
-    { id: "logo", kind: "logo", x: 0.82, y: 0.04, w: 0.12, h: 0.07, rotation: 0 },
-    { id: "ai_label", kind: "ai_label", x: 0.0, y: 0.93, w: 1.0, h: 0.07, rotation: 0, fontSize: 22, color: "#ffffff", align: "center" },
-  ];
   const template = await prisma.template.create({
     data: {
-      name: "Standard Portrait Banner",
-      canvasWidth: 1080,
-      canvasHeight: 1920,
-      zones: zones as unknown as object,
+      name: DEFAULT_TEMPLATE.name,
+      canvasWidth: DEFAULT_TEMPLATE.canvasWidth,
+      canvasHeight: DEFAULT_TEMPLATE.canvasHeight,
+      zones: DEFAULT_TEMPLATE.zones as unknown as object,
       createdById: hq.id,
     },
   });

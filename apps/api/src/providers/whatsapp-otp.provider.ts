@@ -25,10 +25,7 @@ export class WhatsAppOtpProvider implements OtpProvider {
 
   async send(phone: string, code: string): Promise<void> {
     if (!this.env.WHATSAPP_ACCESS_TOKEN || !this.env.WHATSAPP_PHONE_NUMBER_ID) {
-      this.log.error(
-        "WhatsApp OTP send skipped: WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured",
-      );
-      return;
+      throw new Error("WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured");
     }
 
     // Normalise to E.164 without leading '+' — WhatsApp expects the number with
@@ -69,19 +66,15 @@ export class WhatsAppOtpProvider implements OtpProvider {
 
       if (!res.ok) {
         const text = await res.text();
-        this.log.error(
-          `WhatsApp OTP send failed (${res.status}): ${text.slice(0, 300)}`,
-        );
-        return;
+        throw new Error(`WhatsApp OTP send failed (${res.status}): ${text.slice(0, 300)}`);
       }
 
       this.log.log(`WhatsApp OTP sent to ${to}`);
     } catch (e) {
       if ((e as Error).name === "AbortError") {
-        this.log.error("WhatsApp OTP send timed out after 15 s");
-        return;
+        throw new Error("WhatsApp OTP send timed out after 15 s");
       }
-      this.log.error(`WhatsApp OTP send error: ${(e as Error).message}`);
+      throw e;
     } finally {
       clearTimeout(timeout);
     }

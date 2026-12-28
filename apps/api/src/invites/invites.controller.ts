@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { Role } from "@pw/shared";
 import { z } from "zod";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { RateLimit, RateLimitGuard } from "../auth/rate-limit.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -14,8 +15,8 @@ const createInviteSchema = z.object({
 });
 
 const acceptInviteSchema = z.object({
-  name: z.string().min(1),
-  phone: z.string().min(1),
+  name: z.string().trim().min(1).max(120),
+  phone: z.string().min(1).max(20),
 });
 
 type CreateInviteDto = z.infer<typeof createInviteSchema>;
@@ -57,6 +58,8 @@ export class InvitesPublicController {
 
   /** Accept an invite and create the recruit's account. */
   @Post(":token/accept")
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 20, windowMs: 10 * 60_000 })
   accept(
     @Param("token") token: string,
     @Body(new ZodValidationPipe(acceptInviteSchema)) dto: AcceptInviteDto,

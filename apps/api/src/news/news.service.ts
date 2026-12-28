@@ -72,7 +72,7 @@ export class NewsService {
   /** Mark a news item as breaking — immediately pushes to all workers and pins it at top. */
   async markBreaking(id: string) {
     const item = await this.prisma.newsItem.findUnique({ where: { id } });
-    if (!item) throw new (await import("@nestjs/common")).NotFoundException("News item not found");
+    if (!item) throw new NotFoundException("News item not found");
     const updated = await this.prisma.newsItem.update({
       where: { id },
       data: { isBreaking: true, status: "published", publishedAt: new Date() },
@@ -88,11 +88,19 @@ export class NewsService {
 
   /** Record a news share (+5 pts, increment shareCount). Called by workers after sharing. */
   async logShare(id: string, userId: string) {
+    const item = await this.findPublished(id);
+    if (!item) throw new NotFoundException("News item not found");
+    // Points once per item per worker; otherwise repeat taps farm the league.
+    const award = await this.scoring.awardOnce(userId, "news_share" as any, NEWS_SHARE_POINTS, {
+      field: "newsItemId",
+      value: id,
+    });
+    if (!award) return { pointsAwarded: 0 };
     await this.prisma.newsItem.update({
       where: { id },
       data: { shareCount: { increment: 1 } },
     });
-    return this.scoring.award(userId, "news_share" as any, NEWS_SHARE_POINTS, { newsItemId: id });
+    return award;
   }
 
   /** Morning Brief: push the latest published headline to all workers. */

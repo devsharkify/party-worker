@@ -64,7 +64,7 @@ function makeOrg(subtree: string[] = ["const-1", "ward-1", "booth-1"]) {
 }
 
 function makeScoring() {
-  return { award: vi.fn().mockResolvedValue({}) };
+  return { awardOnce: vi.fn().mockResolvedValue({}) };
 }
 
 function make(prisma = makePrisma(), org = makeOrg(), scoring = makeScoring()) {
@@ -183,7 +183,7 @@ describe("VotersService surveys", () => {
       familyMembersCount: 4,
     });
     expect(survey.boothId).toBe("booth-1");
-    expect(scoring.award).toHaveBeenCalledWith("w1", "voter_survey", 10, { surveyId: "s1" });
+    expect(scoring.awardOnce).toHaveBeenCalledWith("w1", "voter_survey", 10, { field: "surveyId", value: "s1" });
   });
 
   it("ignores a claimed boothId outside the worker's subtree", async () => {

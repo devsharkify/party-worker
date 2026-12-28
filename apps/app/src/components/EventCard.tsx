@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useRouter } from "expo-router";
+import { toast } from "sonner-native";
 import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import type { CheckInResult, EventItem, RsvpResult, RsvpStatus } from "@pw/shared";
@@ -38,6 +39,7 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
   const [busy, setBusy] = useState(false);
   const [awarded, setAwarded] = useState<number | null>(null);
   const [photoKey, setPhotoKey] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   async function capturePhoto() {
     try {
@@ -46,12 +48,25 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
       const res = await ImagePicker.launchCameraAsync({ quality: 0.7, base64: false });
       if (res.canceled || !res.assets[0]) return;
       const asset = res.assets[0];
+      setPhotoUploading(true);
       const form = new FormData();
-      form.append("file", { uri: asset.uri, name: "checkin.jpg", type: "image/jpeg" } as any);
+      if (Platform.OS === "web") {
+        const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
+        form.append("file", blob, "checkin.jpg");
+      } else {
+        form.append("file", { uri: asset.uri, name: "checkin.jpg", type: "image/jpeg" } as any);
+      }
       const up = await api<{ key: string }>("/creatives/upload", { method: "POST", body: form });
       setPhotoKey(up.key);
     } catch {
-      // camera error — silently skip, photo is optional
+      // The photo is optional, but the worker must know it is not attached.
+      toast.error(
+        lang === "en"
+          ? "Photo upload failed. Please take it again."
+          : "ఫోటో అప్‌లోడ్ విఫలమైంది. మళ్లీ తీయండి.",
+      );
+    } finally {
+      setPhotoUploading(false);
     }
   }
 
@@ -64,6 +79,8 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
       });
       setRsvp(status);
       onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -94,7 +111,8 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
       if (res.pointsAwarded > 0) setAwarded(res.pointsAwarded);
       onChanged();
     } catch (err: any) {
-      Alert.alert(t("events.checkInFailed"), err?.message ?? String(err));
+      // toast, not Alert: Alert does nothing on web.
+      toast.error(`${t("events.checkInFailed")}: ${err?.message ?? String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -133,8 +151,8 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
           <Pill label={t("events.checkedIn")} color={colors.success} />
         ) : (
           <View style={st.checkInRow}>
-            <PrimaryButton title={t("events.checkIn")} onPress={checkIn} loading={busy} />
-            <Pressable onPress={capturePhoto} style={st.cameraBtn} disabled={busy}>
+            <PrimaryButton title={t("events.checkIn")} onPress={checkIn} loading={busy} disabled={photoUploading} />
+            <Pressable onPress={capturePhoto} style={st.cameraBtn} disabled={busy || photoUploading}>
               <Text style={st.cameraBtnText}>{photoKey ? "📷✓" : "📷"}</Text>
             </Pressable>
           </View>

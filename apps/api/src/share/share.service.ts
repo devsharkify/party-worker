@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import { ForbiddenException, NotFoundException, Inject, Injectable, Logger } from "@nestjs/common";
 import { nanoid } from "nanoid";
 import {
   SCORING,
@@ -13,11 +13,15 @@ import { MissionsService } from "../missions/missions.service";
 import { ASSISTED_SHARE, type AssistedShareProvider } from "../providers/posting.provider";
 import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 import { APP_ENV, type Env } from "../config/env";
+import { getLeaderPhotoUrl } from "../creatives/leader-photo";
+import { toRenderTemplate } from "../creatives/templates.service";
 
 export type ShareResponse = ShareResult & { deepLinks: Record<string, string> };
 
 @Injectable()
 export class ShareService {
+  private readonly log = new Logger("ShareService");
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scoring: ScoringService,
@@ -42,7 +46,9 @@ export class ShareService {
    * when the worker actually shares (confirm below).
    */
   async share(userId: string, creativeId: string, channel?: ShareChannel): Promise<ShareResponse> {
-    const creative = await this.prisma.creative.findUniqueOrThrow({ where: { id: creativeId } });
+    const creative = await this.prisma.creative.findUniqueOrThrow({ where: { id: creativeId }, include: { template: true } });
+    // Drafts, pending and rejected submissions must not get a party link or points.
+    if (!creative.published) throw new NotFoundException("This post is not available.");
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
     let share = await this.prisma.shareEvent.findFirst({ where: { userId, creativeId } });
@@ -68,19 +74,24 @@ export class ShareService {
     const baseCaption = this.captionFor(creative.captionVariants, user.preferredLanguage);
     const caption = `${baseCaption}\n\n${trackedLink}`;
     const mediaUrl = this.mediaUrl(creative.sourceKey);
+    const personalizedUrl = (creative.type === "video" ? render?.cachedVideoUrl : render?.cachedUrl) ?? null;
     const deepLinks = this.assisted.buildDeepLinks({
       caption,
-      mediaUrl: render?.cachedUrl ?? mediaUrl,
+      mediaUrl: personalizedUrl ?? mediaUrl,
       channel: channel ?? "whatsapp_status",
     });
 
     return {
       shareEventId: share.id,
       trackedLink,
+      title: creative.title,
       caption,
       basePointsAwarded: share.basePointsAwarded,
-      personalizedUrl: render?.cachedUrl ?? null,
+      personalizedUrl,
       mediaUrl,
+      thumbnailUrl: creative.thumbnailKey ? this.mediaUrl(creative.thumbnailKey) : null,
+      template: creative.template ? toRenderTemplate(creative.template, this.storage) : null,
+      leaderPhotoUrl: await getLeaderPhotoUrl(this.prisma, this.storage),
       type: creative.type,
       deepLinks,
     };
@@ -95,23 +106,36 @@ export class ShareService {
     const share = await this.prisma.shareEvent.findUniqueOrThrow({ where: { id: shareEventId } });
     if (share.userId !== userId) throw new ForbiddenException("Not your share");
 
-    if (share.basePointsAwarded > 0) {
+    // One conditional write decides who gets the base point, so a double tap
+    // (two requests at once) can't be credited twice.
+    const claimed = await this.prisma.shareEvent.updateMany({
+      where: { id: share.id, basePointsAwarded: 0 },
+      data: { channel, shareIntentAt: new Date(), basePointsAwarded: SCORING.SHARE_BASE },
+    });
+    if (claimed.count === 0) {
       await this.prisma.shareEvent.update({
         where: { id: share.id },
         data: { channel, shareIntentAt: new Date() },
       });
+      // A mission can start after the first share, so a repeat share still counts for it.
+      await this.awardMissions(userId, share.creativeId);
       return { pointsAwarded: 0 };
     }
 
-    await this.prisma.shareEvent.update({
-      where: { id: share.id },
-      data: { channel, shareIntentAt: new Date(), basePointsAwarded: SCORING.SHARE_BASE },
-    });
     await this.scoring.award(userId, "share", SCORING.SHARE_BASE, { shareEventId: share.id, channel });
 
     // Award mission bonus for any active timed missions matching this creative.
-    void this.missions.awardMissionBonusOnShare(userId, share.creativeId).catch(() => undefined);
+    await this.awardMissions(userId, share.creativeId);
 
     return { pointsAwarded: SCORING.SHARE_BASE };
+  }
+
+  private async awardMissions(userId: string, creativeId: string): Promise<void> {
+    try {
+      await this.missions.awardMissionBonusOnShare(userId, creativeId);
+    } catch (e) {
+      // The share itself is already recorded; a mission hiccup must not fail it.
+      this.log.error(`Mission bonus failed for ${userId}: ${(e as Error).message}`);
+    }
   }
 }

@@ -7,7 +7,7 @@ import type { CompositeInput } from "./composite";
 export type { CompositeInput };
 
 export async function captureComposite(
-  _input: CompositeInput,
+  input: CompositeInput,
   viewRef?: unknown,
 ): Promise<string | null> {
   if (!viewRef) return null;
@@ -20,6 +20,8 @@ export async function captureComposite(
       format: "png",
       quality: 0.92,
       result: "data-uri",
+      width: input.template.canvasWidth,
+      height: input.template.canvasHeight,
     });
     return uri ?? null;
   } catch {

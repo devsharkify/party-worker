@@ -13,11 +13,24 @@ import { INSTAGRAM_PROVIDER, type InstagramProvider } from "../providers/posting
 import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 import { decryptSecret, encryptSecret, sha256 } from "../auth/crypto.util";
 import { RedisRateLimitStore } from "../common/redis-ratelimit.store";
+import {
+  channelHandle,
+  claimableChannels,
+  isPlatformChannel,
+  parseSnapshot,
+  type ChannelPlatform,
+  type PostizChannel,
+} from "./postiz-channels";
 
 // ponytail: per-user lock keys so one worker's in-progress connect doesn't 409 everyone else.
 const igConnectLockKey = (userId: string) => `social:instagram:connect:lock:${userId}`;
 const ytConnectLockKey = (userId: string) => `social:youtube:connect:lock:${userId}`;
 const IG_CONNECT_LOCK_TTL = 120;
+/**
+ * How long a worker has to finish the login. An abandoned connect must not stay
+ * open: every channel added later, by anyone, would look like it was theirs.
+ */
+const PENDING_CONNECT_MS = 10 * 60_000;
 
 export type ConnectInstagramResult = SocialAccountInfo & {
   /** "mock" = instantly connected (dev). "graph" = direct Meta OAuth. "postiz" = via Postiz channel. */
@@ -69,7 +82,7 @@ export class SocialService {
 
   /**
    * Fetch media bytes for a server-side publish. Guards against SSRF (host
-   * allowlist), hung upstreams (30s timeout), and OOM (size cap). The mediaUrl
+   * allowlist), hung upstreams (2 min timeout), and OOM (size cap). The mediaUrl
    * can be caller-supplied, so all three checks are load-bearing, not cosmetic.
    */
   private async fetchTrustedMediaBytes(mediaUrl: string): Promise<{ buf: Buffer; name: string }> {
@@ -80,7 +93,7 @@ export class SocialService {
     }
     const MAX_BYTES = 200 * 1024 * 1024; // ponytail: 200MB cap; raise if reels ever exceed it
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 30_000);
+    const timer = setTimeout(() => ctrl.abort(), 120_000);
     try {
       const src = await fetch(mediaUrl, { signal: ctrl.signal });
       if (!src.ok) throw new BadRequestException(`Could not fetch media to share (${src.status}).`);
@@ -170,16 +183,8 @@ export class SocialService {
         );
       }
 
-      // Remove stale pending rows so finalize always operates on exactly one.
-      await this.prisma.socialAccount.deleteMany({ where: { userId, platform: "instagram", connected: false } });
-      // Snapshot current integration IDs so finalize can identify the newly-added channel.
-      const snapshot = await this.postizIntegrationIds();
-      const existing = await this.prisma.socialAccount.count({ where: { userId, platform: "instagram", connected: true } });
-      await this.prisma.socialAccount.create({
-        data: { userId, platform: "instagram", type: "creator", connected: false, isPrimary: existing === 0, handle: null, accessTokenEnc: JSON.stringify(snapshot) },
-      });
-      const url = await this.postizConnectUrl();
-      return { id: "", platform: "instagram", type: "creator", connected: false, handle: null, isPrimary: existing === 0, insightsAvailable: false, mode: "postiz", authorizeUrl: url };
+      const { url, isPrimary } = await this.startPostizConnect(userId, "instagram");
+      return { id: "", platform: "instagram", type: "creator", connected: false, handle: null, isPrimary, insightsAvailable: false, mode: "postiz", authorizeUrl: url };
     }
 
     const connected = type !== "personal";
@@ -200,12 +205,24 @@ export class SocialService {
   }
 
   async disconnectInstagram(userId: string, accountId: string): Promise<{ id: string }> {
-    const acct = await this.prisma.socialAccount.findFirst({ where: { id: accountId, userId } });
+    return this.disconnect(userId, accountId, "instagram");
+  }
+
+  private async disconnect(userId: string, accountId: string, platform: ChannelPlatform): Promise<{ id: string }> {
+    const acct = await this.prisma.socialAccount.findFirst({ where: { id: accountId, userId, platform } });
     if (!acct) throw new NotFoundException("Social account not found.");
-    await this.prisma.socialAccount.delete({ where: { id: accountId } });
-    // If the deleted account was primary, promote the oldest remaining connected one.
+    if (acct.remoteUserId) {
+      // Keep the row (without its token) so this worker can link the same channel again.
+      await this.prisma.socialAccount.update({
+        where: { id: accountId },
+        data: { connected: false, isPrimary: false, accessTokenEnc: null, refreshTokenEnc: null },
+      });
+    } else {
+      await this.prisma.socialAccount.delete({ where: { id: accountId } });
+    }
+    // If the removed account was primary, promote the oldest remaining connected one.
     if (acct.isPrimary) {
-      const next = await this.prisma.socialAccount.findFirst({ where: { userId, platform: "instagram", connected: true }, orderBy: { createdAt: "asc" } });
+      const next = await this.prisma.socialAccount.findFirst({ where: { userId, platform, connected: true }, orderBy: { createdAt: "asc" } });
       if (next) await this.prisma.socialAccount.update({ where: { id: next.id }, data: { isPrimary: true } });
     }
     return { id: accountId };
@@ -213,256 +230,170 @@ export class SocialService {
 
   // --- Postiz org-level channel connect (postiz mode) -------------------------
 
-  /** Fetch Instagram integration IDs currently in the org Postiz workspace. */
-  private async postizIntegrationIds(): Promise<string[]> {
+  /** Every channel in the org workspace. Throws when Postiz is unreachable: an outage is not "no channels". */
+  private async postizChannels(): Promise<PostizChannel[]> {
+    let list: unknown = null;
     try {
       const res = await fetch(`${this.postizBase}/integrations`, {
         headers: { Authorization: this.env.POSTIZ_API_KEY },
+        signal: AbortSignal.timeout(20_000),
       });
-      const list: any = await res.json().catch(() => []);
-      if (!res.ok || !Array.isArray(list)) return [];
-      // Snapshot only Instagram channels so the before/after diff is apples-to-apples.
-      return list
-        .filter((i: any) => {
-          const id = String(i.identifier ?? "");
-          return (id === "instagram" || id === "instagram_business" || id === "facebook_instagram") && !i.disabled;
-        })
-        .map((i: any) => String(i.id))
-        .filter(Boolean);
-    } catch {
-      return []; // snapshot failure is non-fatal; finalize will do a full-list match
+      if (res.ok) list = await res.json();
+      else this.log.warn(`Postiz /integrations answered ${res.status}`);
+    } catch (e) {
+      this.log.warn(`Postiz /integrations failed: ${(e as Error).message}`);
     }
+    if (!Array.isArray(list)) {
+      throw new BadRequestException("Could not reach the posting service. Please try again.");
+    }
+    return list as PostizChannel[];
   }
 
-  /** Call Postiz to get the Instagram OAuth URL that adds a channel to our org workspace. */
-  private async postizConnectUrl(): Promise<string> {
-    const res = await fetch(`${this.postizBase}/social/instagram`, {
-      headers: { Authorization: this.env.POSTIZ_API_KEY },
-    });
-    let json: any;
-    try { json = await res.json(); } catch (parseErr) {
-      this.log.warn(`Postiz connect URL response not JSON (${res.status}): ${(parseErr as Error).message}`);
-      throw new BadRequestException("Could not reach Postiz to start Instagram connect.");
-    }
-    if (!res.ok || !json?.url) throw new BadRequestException("Could not reach Postiz to start Instagram connect.");
-    return String(json.url);
-  }
-
-  /**
-   * Returns Instagram channels in Postiz that are candidates for this worker to claim.
-   * Filters by: appeared after connect was initiated (timestamp > pending.createdAt OR
-   * not in pre-connect snapshot), and not already claimed by another worker.
-   * The client shows these as a picker so the worker confirms their own handle.
-   */
-  async getPendingChannels(userId: string): Promise<{ id: string; handle: string | null; name: string | null }[]> {
-    const pending = await this.prisma.socialAccount.findFirst({
-      where: { userId, platform: "instagram", connected: false },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!pending) return [];
-
-    // Parse the pre-connect snapshot (fallback filter when Postiz doesn't return createdAt).
-    let snapshotIds: Set<string> = new Set();
+  /** Ask Postiz for the OAuth URL that adds a channel to our org workspace. */
+  private async postizConnectUrl(platform: ChannelPlatform): Promise<string> {
+    const label = platform === "instagram" ? "Instagram" : "YouTube";
     try {
-      const stored = JSON.parse(pending.accessTokenEnc ?? "[]") as string[];
-      if (Array.isArray(stored)) snapshotIds = new Set(stored);
-    } catch { /* non-fatal */ }
-
-    const res = await fetch(`${this.postizBase}/integrations`, {
-      headers: { Authorization: this.env.POSTIZ_API_KEY },
-    });
-    let list: Array<Record<string, unknown>>;
-    try {
-      const raw = await res.json();
-      list = Array.isArray(raw) ? raw : [];
-    } catch {
-      return [];
-    }
-    if (!res.ok) return [];
-
-    const igEntries = list.filter((i) => {
-      const id = String(i.identifier ?? "");
-      return (id === "instagram" || id === "instagram_business" || id === "facebook_instagram") && !i.disabled;
-    });
-
-    // Primary filter: channels created after this connect was initiated (pending row's createdAt).
-    // More reliable than snapshot diff — Postiz's createdAt is monotonic; snapshot can fail silently.
-    const pendingCreatedAt = pending.createdAt;
-    const byTimestamp = igEntries.filter((i) => {
-      if (!i.createdAt) return false;
-      try { return new Date(i.createdAt as string) > pendingCreatedAt; } catch { return false; }
-    });
-
-    // Secondary filter: snapshot diff (channels not in the pre-connect snapshot).
-    const bySnapshot = igEntries.filter((i) => !snapshotIds.has(String(i.id)));
-
-    // Use timestamp candidates first, fall back to snapshot, fall back to all IG channels.
-    const candidates =
-      byTimestamp.length > 0 ? byTimestamp :
-      bySnapshot.length > 0  ? bySnapshot  :
-      igEntries;
-
-    // Remove channels already claimed by a different worker.
-    const claimedByOthers = new Set(
-      (await this.prisma.socialAccount.findMany({
-        where: { remoteUserId: { in: candidates.map((i) => String(i.id)) }, connected: true, userId: { not: userId } },
-        select: { remoteUserId: true },
-      })).map((r) => r.remoteUserId).filter(Boolean) as string[],
-    );
-
-    return candidates
-      .filter((i) => !claimedByOthers.has(String(i.id)))
-      .map((i) => ({
-        id: String(i.id),
-        handle: String(i.profile ?? "").replace(/^@/, "") || null,
-        name: String(i.name ?? "") || null,
-      }));
-  }
-
-  /**
-   * Called after the worker confirms their Instagram channel.
-   * When integrationId is provided (from the picker), the server links it directly —
-   * no guessing. Falls back to auto-detect for old clients that don't send an ID.
-   */
-  async finalizePostizConnect(userId: string, integrationId?: string): Promise<SocialAccountInfo> {
-    const pending = await this.prisma.socialAccount.findFirst({
-      where: { userId, platform: "instagram", connected: false },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!pending) throw new BadRequestException("No pending Instagram connect found. Start again.");
-
-    // Always release the global connect lock — success or failure.
-    // Lock was acquired in connectInstagram (postiz mode). If the flow was
-    // never started (no pending row), release is a no-op.
-    try {
-
-    // --- Fast path: client told us exactly which channel to claim ---
-    if (integrationId) {
-      const res = await fetch(`${this.postizBase}/integrations`, {
+      const res = await fetch(`${this.postizBase}/social/${platform}`, {
         headers: { Authorization: this.env.POSTIZ_API_KEY },
+        signal: AbortSignal.timeout(20_000),
       });
-      let list: Array<Record<string, unknown>> = [];
-      try {
-        const raw = await res.json();
-        list = Array.isArray(raw) ? raw : [];
-      } catch { /* non-fatal */ }
-
-      const match = list.find((i) => String(i.id) === integrationId);
-      if (!match) throw new BadRequestException("That Instagram channel was not found in Postiz. Try reconnecting.");
-
-      return this.claimIntegration(userId, pending, match);
+      const json = (await res.json()) as { url?: unknown } | null;
+      if (res.ok && json?.url) return String(json.url);
+      this.log.warn(`Postiz ${platform} connect answered ${res.status}`);
+    } catch (e) {
+      this.log.warn(`Postiz ${platform} connect failed: ${(e as Error).message}`);
     }
-
-    // --- Fallback: auto-detect (no integrationId sent — legacy / edge case) ---
-    if (!pending.accessTokenEnc) throw new BadRequestException("No pending Instagram connect found. Start again.");
-
-    let snapshotIds: Set<string>;
-    try {
-      const stored = JSON.parse(pending.accessTokenEnc) as string[];
-      snapshotIds = new Set(Array.isArray(stored) ? stored : []);
-    } catch {
-      snapshotIds = new Set();
-    }
-
-    const res = await fetch(`${this.postizBase}/integrations`, {
-      headers: { Authorization: this.env.POSTIZ_API_KEY },
-    });
-    let list: Array<Record<string, unknown>>;
-    try {
-      const raw = await res.json();
-      list = Array.isArray(raw) ? raw : [];
-    } catch (parseErr) {
-      this.log.error(`Postiz integrations parse failed (${res.status}): ${(parseErr as Error).message}`);
-      throw new BadRequestException("Could not fetch Postiz integrations (unexpected response format).");
-    }
-    if (!res.ok) throw new BadRequestException("Could not fetch Postiz integrations.");
-
-    const allIdentifiers = [...new Set(list.map((i) => String(i.identifier ?? "??")))].join(",");
-    this.log.log(`Postiz /integrations returned ${list.length} entries. Identifiers seen: [${allIdentifiers}].`);
-
-    const igEntries = list.filter((i) => {
-      const id = String(i.identifier ?? "");
-      return (id === "instagram" || id === "instagram_business" || id === "facebook_instagram") && !i.disabled;
-    });
-
-    const claimedIds = new Set(
-      (await this.prisma.socialAccount.findMany({
-        where: { remoteUserId: { in: igEntries.map((i) => String(i.id)) }, connected: true, userId: { not: userId } },
-        select: { remoteUserId: true },
-      })).map((r) => r.remoteUserId).filter(Boolean) as string[],
-    );
-
-    const newEntries = igEntries.filter((i) => !snapshotIds.has(String(i.id)));
-    const match = newEntries.find((i) => !claimedIds.has(String(i.id)));
-
-    if (!match) {
-      this.log.warn(`Postiz IG finalize: no claimable integration found. Claimed by others: ${[...claimedIds].join(",")}.`);
-      throw new BadRequestException(
-        "Instagram account not found in Postiz. Complete the Facebook login in the browser that opened, then tap 'Complete Setup'.",
-      );
-    }
-
-    return this.claimIntegration(userId, pending, match);
-    } finally {
-      await this.lock.releaseLock(igConnectLockKey(userId));
-    }
+    throw new BadRequestException(`Could not reach Postiz to start ${label} connect.`);
   }
 
-  /** Shared logic: link a Postiz integration to a worker's pending row. */
-  private async claimIntegration(
+  private lockKey(platform: ChannelPlatform, userId: string): string {
+    return platform === "instagram" ? igConnectLockKey(userId) : ytConnectLockKey(userId);
+  }
+
+  /** Save which channels exist now, then hand back the login URL. Frees the lock if any step fails. */
+  private async startPostizConnect(
     userId: string,
-    pending: { id: string; isPrimary: boolean; createdAt: Date },
-    match: Record<string, unknown>,
-  ): Promise<SocialAccountInfo> {
-    const integrationId = String(match.id);
+    platform: ChannelPlatform,
+  ): Promise<{ url: string; isPrimary: boolean }> {
+    try {
+      const snapshot = (await this.postizChannels())
+        .filter((c) => isPlatformChannel(platform, c))
+        .map((c) => String(c.id));
+      const url = await this.postizConnectUrl(platform);
+      // Remove stale pending rows so finalize always works on exactly one.
+      await this.prisma.socialAccount.deleteMany({
+        where: { userId, platform, connected: false, remoteUserId: null },
+      });
+      const isPrimary = (await this.prisma.socialAccount.count({ where: { userId, platform, connected: true } })) === 0;
+      await this.prisma.socialAccount.create({
+        data: { userId, platform, type: "creator", connected: false, isPrimary, handle: null, accessTokenEnc: JSON.stringify(snapshot) },
+      });
+      return { url, isPrimary };
+    } catch (e) {
+      await this.lock.releaseLock(this.lockKey(platform, userId));
+      throw e;
+    }
+  }
 
-    // Check if another worker already holds this channel.
-    const alreadyOwned = await this.prisma.socialAccount.findFirst({
-      where: { remoteUserId: integrationId, connected: true, userId: { not: userId } },
+  private pendingRow(userId: string, platform: ChannelPlatform) {
+    return this.prisma.socialAccount.findFirst({
+      where: {
+        userId,
+        platform,
+        connected: false,
+        remoteUserId: null,
+        createdAt: { gte: new Date(Date.now() - PENDING_CONNECT_MS) },
+      },
+      orderBy: { createdAt: "desc" },
     });
+  }
 
-    if (alreadyOwned) {
-      // Force-transfer proof: the current worker just completed a fresh OAuth for this channel
-      // (pending row was created AFTER the previous owner connected it). Only the real account
-      // holder can successfully complete Facebook OAuth for that Instagram account, so a fresh
-      // pending row is sufficient proof of ownership. Transfer the channel.
-      const previousOwnerConnectedAt = alreadyOwned.createdAt ?? new Date(0);
-      const freshOAuth = pending.createdAt > previousOwnerConnectedAt;
+  /** Channels this worker may link right now. */
+  private async claimable(
+    userId: string,
+    platform: ChannelPlatform,
+    pending: { accessTokenEnc: string | null; createdAt: Date },
+  ): Promise<PostizChannel[]> {
+    const channels = await this.postizChannels();
+    const linked = await this.prisma.socialAccount.findMany({
+      where: { platform, remoteUserId: { in: channels.map((c) => String(c.id)) } },
+      select: { userId: true, remoteUserId: true, connected: true },
+    });
+    const ids = (rows: typeof linked) => new Set(rows.map((r) => r.remoteUserId!));
+    return claimableChannels({
+      platform,
+      channels,
+      snapshot: parseSnapshot(pending.accessTokenEnc),
+      startedAt: pending.createdAt,
+      previouslyMine: ids(linked.filter((r) => r.userId === userId)),
+      claimedByOthers: ids(linked.filter((r) => r.userId !== userId && r.connected)),
+    });
+  }
 
-      if (!freshOAuth) {
+  private async listPending(userId: string, platform: ChannelPlatform) {
+    const pending = await this.pendingRow(userId, platform);
+    if (!pending) return [];
+    return (await this.claimable(userId, platform, pending)).map((c) => ({
+      id: String(c.id),
+      handle: String(c.profile ?? "").replace(/^@/, "") || null,
+      name: String(c.name ?? "") || null,
+    }));
+  }
+
+  /** Instagram channels this worker can pick from after finishing the login. */
+  async getPendingChannels(userId: string): Promise<{ id: string; handle: string | null; name: string | null }[]> {
+    return this.listPending(userId, "instagram");
+  }
+
+  /** Link the picked channel; without an id, the first channel this worker may claim. */
+  async finalizePostizConnect(userId: string, integrationId?: string): Promise<SocialAccountInfo> {
+    return this.finalizeConnect(userId, "instagram", integrationId);
+  }
+
+  private async finalizeConnect(
+    userId: string,
+    platform: ChannelPlatform,
+    integrationId?: string,
+  ): Promise<SocialAccountInfo> {
+    const label = platform === "instagram" ? "Instagram" : "YouTube";
+    const pending = await this.pendingRow(userId, platform);
+    if (!pending) throw new BadRequestException(`No pending ${label} connect found. Start again.`);
+    try {
+      const claimable = await this.claimable(userId, platform, pending);
+      const match = integrationId
+        ? claimable.find((c) => String(c.id) === integrationId)
+        : claimable[0];
+      if (!integrationId && claimable.length > 1) {
+        throw new BadRequestException(`More than one ${label} channel was found. Please choose yours.`);
+      }
+      if (!match) {
         throw new BadRequestException(
-          "This Instagram channel is already connected to another account. To reclaim it, tap 'Connect Instagram' and complete the Facebook login — that proves you own the account.",
+          `No new ${label} channel was found for you. Finish the login in the browser that opened, then try again.`,
         );
       }
-
-      // Transfer: disconnect from the previous (wrong) owner and hand it to this worker.
-      this.log.warn(
-        `Force-transfer: integration ${integrationId} moving from worker ${alreadyOwned.userId} to ${userId} (fresh OAuth proof).`,
-      );
-      await this.prisma.socialAccount.update({
-        where: { id: alreadyOwned.id },
-        data: { connected: false, remoteUserId: null, handle: null },
+      const remoteUserId = String(match.id);
+      // A row this worker already has for the channel (linked now or earlier) is reused.
+      const own = await this.prisma.socialAccount.findFirst({ where: { userId, platform, remoteUserId } });
+      const hasPrimary = await this.prisma.socialAccount.count({
+        where: { userId, platform, connected: true, isPrimary: true },
       });
-    }
-
-    const discoveredHandle = String(match.profile ?? match.name ?? "").replace(/^@/, "") || null;
-
-    const existingConnected = await this.prisma.socialAccount.findFirst({
-      where: { userId, remoteUserId: integrationId, connected: true },
-    });
-
-    let a;
-    if (existingConnected) {
-      a = existingConnected;
-    } else {
-      a = await this.prisma.socialAccount.update({
-        where: { id: pending.id },
-        data: { connected: true, remoteUserId: integrationId, handle: discoveredHandle, accessTokenEnc: null },
+      const a = await this.prisma.socialAccount.update({
+        where: { id: own?.id ?? pending.id },
+        data: {
+          connected: true,
+          remoteUserId,
+          handle: channelHandle(match),
+          accessTokenEnc: null,
+          isPrimary: own?.connected ? own.isPrimary : hasPrimary === 0,
+        },
       });
+      await this.prisma.socialAccount.deleteMany({
+        where: { userId, platform, connected: false, remoteUserId: null },
+      });
+      return this.toInfo(a);
+    } finally {
+      await this.lock.releaseLock(this.lockKey(platform, userId));
     }
-
-    await this.prisma.socialAccount.deleteMany({ where: { userId, platform: "instagram", connected: false } });
-    return this.toInfo(a);
   }
 
   // --- YouTube (postiz mode) ---------------------------------------------------
@@ -475,84 +406,21 @@ export class SocialService {
         `Another YouTube connection is in progress. Try again in ${Math.ceil(remaining / 60)} minute(s).`,
       );
     }
-    await this.prisma.socialAccount.deleteMany({ where: { userId, platform: "youtube", connected: false } });
-    const snapshot = await this.postizYoutubeIntegrationIds();
-    const existing = await this.prisma.socialAccount.count({ where: { userId, platform: "youtube", connected: true } });
-    await this.prisma.socialAccount.create({
-      data: { userId, platform: "youtube", type: "creator", connected: false, isPrimary: existing === 0, handle: null, accessTokenEnc: JSON.stringify(snapshot ?? []) },
-    });
-    const url = await this.postizYoutubeConnectUrl();
+    const { url } = await this.startPostizConnect(userId, "youtube");
     return { authorizeUrl: url, mode: "postiz" };
   }
 
   async disconnectYoutube(userId: string, accountId: string): Promise<{ id: string }> {
-    const acct = await this.prisma.socialAccount.findFirst({ where: { id: accountId, userId } });
-    if (!acct) throw new NotFoundException("Social account not found.");
-    await this.prisma.socialAccount.delete({ where: { id: accountId } });
-    if (acct.isPrimary) {
-      const next = await this.prisma.socialAccount.findFirst({ where: { userId, platform: "youtube", connected: true }, orderBy: { createdAt: "asc" } });
-      if (next) await this.prisma.socialAccount.update({ where: { id: next.id }, data: { isPrimary: true } });
-    }
-    return { id: accountId };
+    return this.disconnect(userId, accountId, "youtube");
   }
 
   async getPendingYoutubeChannels(userId: string): Promise<{ id: string; handle: string | null; name: string | null }[]> {
-    const pending = await this.prisma.socialAccount.findFirst({
-      where: { userId, platform: "youtube", connected: false },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!pending) return [];
-    let snapshotIds: Set<string> = new Set();
-    try {
-      const stored = JSON.parse(pending.accessTokenEnc ?? "[]") as string[];
-      if (Array.isArray(stored)) snapshotIds = new Set(stored);
-    } catch { /* non-fatal */ }
-    const res = await fetch(`${this.postizBase}/integrations`, { headers: { Authorization: this.env.POSTIZ_API_KEY } });
-    let list: Array<Record<string, unknown>> = [];
-    try { const raw = await res.json(); list = Array.isArray(raw) ? raw : []; } catch { return []; }
-    if (!res.ok) return [];
-    const ytEntries = list.filter((i) => String(i.identifier ?? "").includes("youtube") && !i.disabled);
-    const pendingCreatedAt = pending.createdAt;
-    const byTimestamp = ytEntries.filter((i) => {
-      if (!i.createdAt) return false;
-      try { return new Date(i.createdAt as string) > pendingCreatedAt; } catch { return false; }
-    });
-    const bySnapshot = ytEntries.filter((i) => !snapshotIds.has(String(i.id)));
-    const candidates = byTimestamp.length > 0 ? byTimestamp : bySnapshot.length > 0 ? bySnapshot : ytEntries;
-    const claimedByOthers = new Set(
-      (await this.prisma.socialAccount.findMany({
-        where: { remoteUserId: { in: candidates.map((i) => String(i.id)) }, connected: true, userId: { not: userId } },
-        select: { remoteUserId: true },
-      })).map((r) => r.remoteUserId).filter(Boolean) as string[],
-    );
-    return candidates
-      .filter((i) => !claimedByOthers.has(String(i.id)))
-      .map((i) => ({ id: String(i.id), handle: String(i.profile ?? "").replace(/^@/, "") || null, name: String(i.name ?? "") || null }));
+    return this.listPending(userId, "youtube");
   }
 
   async finalizeYoutubeConnect(userId: string, integrationId?: string): Promise<SocialAccountInfo> {
-    const pending = await this.prisma.socialAccount.findFirst({
-      where: { userId, platform: "youtube", connected: false },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!pending) throw new BadRequestException("No pending YouTube connect found. Start again.");
-    try {
-      if (!integrationId) throw new BadRequestException("No YouTube channel selected.");
-      const res = await fetch(`${this.postizBase}/integrations`, { headers: { Authorization: this.env.POSTIZ_API_KEY } });
-      let list: Array<Record<string, unknown>> = [];
-      try { const raw = await res.json(); list = Array.isArray(raw) ? raw : []; } catch { /* non-fatal */ }
-      const match = list.find((i) => String(i.id) === integrationId);
-      if (!match) throw new BadRequestException("That YouTube channel was not found in Postiz. Try reconnecting.");
-      const handle = String(match.profile ?? match.name ?? "").replace(/^@/, "") || null;
-      const a = await this.prisma.socialAccount.update({
-        where: { id: pending.id },
-        data: { connected: true, remoteUserId: integrationId, handle, accessTokenEnc: null },
-      });
-      await this.prisma.socialAccount.deleteMany({ where: { userId, platform: "youtube", connected: false } });
-      return this.toInfo(a);
-    } finally {
-      await this.lock.releaseLock(ytConnectLockKey(userId));
-    }
+    if (!integrationId) throw new BadRequestException("No YouTube channel selected.");
+    return this.finalizeConnect(userId, "youtube", integrationId);
   }
 
   async publishToYoutube(
@@ -569,7 +437,7 @@ export class SocialService {
     const mediaUrl = this.resolveMediaUrl(mediaUrlOverride ?? render?.cachedVideoUrl ?? render?.cachedUrl ?? creative.sourceKey);
     const caption = this.captionFor(creative.captionVariants, user.preferredLanguage);
     const acct = socialAccountId
-      ? await this.prisma.socialAccount.findFirst({ where: { id: socialAccountId, userId } })
+      ? await this.prisma.socialAccount.findFirst({ where: { id: socialAccountId, userId, platform: "youtube" } })
       : await this.prisma.socialAccount.findFirst({ where: { userId, platform: "youtube", isPrimary: true, connected: true } })
         ?? await this.prisma.socialAccount.findFirst({ where: { userId, platform: "youtube", connected: true } });
     if (!acct || !acct.connected) throw new ForbiddenException("Connect a YouTube channel first.");
@@ -624,24 +492,15 @@ export class SocialService {
     return { published: true, remoteId };
   }
 
-  /** Returns enabled YouTube integration ids, or null if Postiz couldn't be reached (outage ≠ disabled). */
+  /** Enabled YouTube channel ids, or null when Postiz is unreachable (an outage is not "disabled"). */
   private async postizYoutubeIntegrationIds(): Promise<string[] | null> {
     try {
-      const res = await fetch(`${this.postizBase}/integrations`, { headers: { Authorization: this.env.POSTIZ_API_KEY } });
-      const list: any = await res.json().catch(() => null);
-      if (!res.ok || !Array.isArray(list)) return null;
-      return list.filter((i: any) => String(i.identifier ?? "").includes("youtube") && !i.disabled).map((i: any) => String(i.id)).filter(Boolean);
-    } catch { return null; }
-  }
-
-  private async postizYoutubeConnectUrl(): Promise<string> {
-    const res = await fetch(`${this.postizBase}/social/youtube`, { headers: { Authorization: this.env.POSTIZ_API_KEY } });
-    let json: any;
-    try { json = await res.json(); } catch {
-      throw new BadRequestException("Could not reach Postiz to start YouTube connect.");
+      return (await this.postizChannels())
+        .filter((c) => isPlatformChannel("youtube", c))
+        .map((c) => String(c.id));
+    } catch {
+      return null;
     }
-    if (!res.ok || !json?.url) throw new BadRequestException("Could not reach Postiz to start YouTube connect.");
-    return String(json.url);
   }
 
   // --- Meta OAuth (graph mode) -------------------------------------------------
@@ -781,7 +640,7 @@ export class SocialService {
     const caption = this.captionFor(creative.captionVariants, user.preferredLanguage);
 
     const acct = socialAccountId
-      ? await this.prisma.socialAccount.findFirst({ where: { id: socialAccountId, userId } })
+      ? await this.prisma.socialAccount.findFirst({ where: { id: socialAccountId, userId, platform: "instagram" } })
       : await this.prisma.socialAccount.findFirst({ where: { userId, platform: "instagram", isPrimary: true, connected: true } })
         ?? await this.prisma.socialAccount.findFirst({ where: { userId, platform: "instagram", connected: true } });
     if (!acct || !acct.connected || acct.type === "personal") {
@@ -835,7 +694,8 @@ export class SocialService {
 
   async syncInstagram(userId: string): Promise<SyncResult> {
     const acct = await this.prisma.socialAccount.findFirst({
-      where: { userId, platform: "instagram" },
+      where: { userId, platform: "instagram", connected: true },
+      orderBy: { isPrimary: "desc" },
     });
     if (!acct || !acct.connected || acct.type === "personal") {
       return {
@@ -846,7 +706,12 @@ export class SocialService {
         posts: 0,
       };
     }
-    return this.graphMode ? this.syncGraph(userId, acct) : this.syncMock(userId, acct);
+    if (this.graphMode) return this.syncGraph(userId, acct);
+    // The mock provider invents reach numbers; those must never become real points.
+    if (this.env.NODE_ENV === "production") {
+      return { synced: false, reason: "Instagram insights are not available yet.", awarded: 0, posts: 0 };
+    }
+    return this.syncMock(userId, acct);
   }
 
   /** Graph mode: pull insights for media this worker actually published via the API. */

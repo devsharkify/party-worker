@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SkeletonRow, useToast } from "./ui";
+import { LoadError } from "./load-error";
 import {
   type ApiFn,
   type ImportHistoryRow,
@@ -49,13 +50,16 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResultData>();
   const [history, setHistory] = useState<ImportHistoryRow[] | null>(null);
+  const [historyError, setHistoryError] = useState<string>();
 
   const booths = useMemo(() => (units ?? []).filter((u) => u.type === "booth"), [units]);
 
   const loadHistory = useCallback(async () => {
+    setHistoryError(undefined);
     try {
       setHistory(await api<ImportHistoryRow[]>("/voters/imports"));
-    } catch {
+    } catch (e) {
+      setHistoryError((e as Error).message);
       setHistory([]);
     }
   }, [api]);
@@ -150,7 +154,7 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
             type="file"
             accept=".csv,text/csv"
             onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-            className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-navy file:px-4 file:py-2 file:font-semibold file:text-white hover:file:brightness-110"
+            className="text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-navy file:px-4 file:py-2 file:font-semibold file:text-white hover:file:brightness-110"
           />
         </div>
         {units !== null && booths.length === 0 ? (
@@ -173,7 +177,7 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
             </div>
             <div className="overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                <thead className="bg-slate-50 text-left text-xs font-bold text-slate-500">
                   <tr>
                     {preview.headers.map((h, i) => (
                       <th key={i} className="whitespace-nowrap px-3 py-2">
@@ -199,7 +203,7 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
               <button
                 onClick={runImport}
                 disabled={busy || !boothId}
-                className="rounded-lg bg-saffron px-5 py-2 font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+                className="rounded-lg bg-saffron px-5 py-2 font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
               >
                 {busy ? "Importing…" : `Import ${preview.dataRows.toLocaleString()} rows`}
               </button>
@@ -236,7 +240,7 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
             {result.errors.length > 0 ? (
               <div className="mt-3 overflow-x-auto rounded-lg border border-rose-200">
                 <table className="w-full text-sm">
-                  <thead className="bg-rose-50 text-left text-xs font-bold uppercase tracking-wide text-rose-600">
+                  <thead className="bg-rose-50 text-left text-xs font-bold text-rose-600">
                     <tr>
                       <th className="px-3 py-2">Row</th>
                       <th className="px-3 py-2">Reason</th>
@@ -291,7 +295,12 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
         <h2 className="border-b border-slate-100 px-5 py-4 text-lg font-bold text-slate-900">
           Import history
         </h2>
-        {history === null ? (
+        {(history?.length ?? 0) >= 50 ? (
+          <p className="px-5 py-2 text-sm font-semibold text-amber-600">Showing the latest 50 imports.</p>
+        ) : null}
+        {historyError ? (
+          <LoadError message={historyError} onRetry={loadHistory} />
+        ) : history === null ? (
           <div className="space-y-3 p-5">
             {[0, 1].map((i) => (
               <SkeletonRow key={i} />
@@ -303,7 +312,7 @@ export function VoterImportTab({ api, units }: { api: ApiFn; units: VoterUnit[] 
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                   <th className="px-4 py-3">When</th>
                   <th className="px-4 py-3">File</th>
                   <th className="px-4 py-3">Booth</th>

@@ -199,7 +199,7 @@ model User {
   // Weekly-league competition tier — moved by Monday promote/demote, NOT
   // derived from reputation (unlike `tier`, which stays the badge/honor tier).
   leagueTier         Tier       @default(karyakarta)
-  preferredLanguage  Language   @default(te)
+  preferredLanguage  Language   @default(en)
   lifetimeReputation Int        @default(0)
   weeklyLeaguePoints Int        @default(0)
   streakDays         Int        @default(0)
@@ -1012,7 +1012,7 @@ model VoterAccessLog {
   id        String  @id @default(cuid())
   userId    String
   user      User    @relation("VoterAccessLogs", fields: [userId], references: [id])
-  action    String  // "list" | "search" | "view" | "update" | "bulk_update" | "import" | "stats" | "grant" | "revoke" | "survey_list"
+  action    String  // "list" | "search" | "view" | "update" | "bulk_update" | "import" | "stats" | "grant" | "revoke" | "survey_list" | "survey_checks" | "survey_map" | "revisit_list" | "phone_copy" | "slips_pdf" | "export_voters" | "export_surveys"
   orgUnitId String?
   voterId   String?
   detail    String?
@@ -1070,4 +1070,11 @@ model PannaAssignment {
 
   @@index([workerId])
   @@index([boothId])
+}
+
+/// Party-wide choices made by HQ, e.g. the leader's photo on every banner.
+model PartySetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

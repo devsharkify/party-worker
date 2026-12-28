@@ -1,8 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { OrgService } from "../org/org.service";
+import type { AuthUser } from "../auth/auth.types";
 
 export interface CreateVoterContactDto {
-  boothId: string;
+  /** Defaults to the worker's own unit; the phone app never sends it. */
+  boothId?: string;
   voterName: string;
   voterPhone?: string;
   address?: string;
@@ -14,13 +17,18 @@ export interface CreateVoterContactDto {
 
 @Injectable()
 export class VoterContactsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly org: OrgService,
+  ) {}
 
-  create(dto: CreateVoterContactDto, workerId: string) {
+  async create(dto: CreateVoterContactDto, actor: AuthUser) {
+    const boothId = dto.boothId ?? (await this.org.unitOf(actor.id));
+    await this.org.assertManages(actor, boothId);
     return this.prisma.voterContact.create({
       data: {
-        workerId,
-        boothId: dto.boothId,
+        workerId: actor.id,
+        boothId,
         voterName: dto.voterName,
         voterPhone: dto.voterPhone ?? null,
         address: dto.address ?? null,
@@ -40,7 +48,8 @@ export class VoterContactsService {
     });
   }
 
-  async boothStats(boothId: string) {
+  async boothStats(actor: AuthUser, boothId: string) {
+    await this.org.assertManages(actor, boothId);
     const contacts = await this.prisma.voterContact.findMany({
       where: { boothId },
       select: { sentiment: true },

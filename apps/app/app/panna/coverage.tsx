@@ -11,6 +11,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { RowSkeleton, SkeletonBlock } from "../../src/components/Skeleton";
@@ -37,7 +38,7 @@ export default function PannaCoverage() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const params = useLocalSearchParams<{ orgUnitId?: string }>();
   const orgUnitId = params.orgUnitId ?? "";
 
@@ -73,13 +74,7 @@ export default function PannaCoverage() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle}>{title}</Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader title={title} />
 
       {loading ? (
         <View style={{ padding: 20 }}>
@@ -184,6 +179,8 @@ function WorkerRow({ worker, lang }: { worker: CoverageWorker; lang: "te" | "en"
         <Text style={st.assignedBadgeText}>{worker.assigned}</Text>
       </View>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Call ${worker.name}`}
         onPress={() => void Linking.openURL(`tel:${worker.phone}`)}
         style={({ pressed }) => [st.callBtn, pressed && { opacity: 0.8 }]}
         hitSlop={6}
@@ -196,12 +193,6 @@ function WorkerRow({ worker, lang }: { worker: CoverageWorker; lang: "te" | "en"
 
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(18) },
 
   coverageCard: {
     backgroundColor: colors.primary, borderRadius: radius.lg, padding: 20, alignItems: "center", ...shadow,
@@ -214,7 +205,7 @@ const st = StyleSheet.create({
   },
   coverageStat: { alignItems: "center" },
   coverageStatValue: { color: "#fff", fontSize: 18, fontWeight: "700", fontFamily, lineHeight: lh(18) },
-  coverageStatLabel: { color: colors.textMutedOnDark, fontSize: 11, fontFamily, lineHeight: lh(11), marginTop: 2 },
+  coverageStatLabel: { color: colors.textMutedOnDark, fontSize: 12, fontFamily, lineHeight: lh(12), marginTop: 2 },
 
   unassignedBanner: {
     flexDirection: "row", alignItems: "center", gap: 8,

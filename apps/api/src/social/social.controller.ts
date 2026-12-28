@@ -11,7 +11,7 @@ import { SocialService } from "./social.service";
 
 const connectSchema = z.object({
   type: SocialAccountType.default("creator"),
-  handle: z.string().optional(),
+  handle: z.string().trim().max(60).optional(),
 });
 
 const publishSchema = z.object({
@@ -173,7 +173,9 @@ export class SocialOAuthController {
       return;
     }
     const { redirectUrl } = await this.social.handleOAuthCallback(code, state);
-    reply.redirect(redirectUrl);
+    // The status must be explicit: Nest has already set 200, and Fastify keeps it,
+    // which browsers show as a blank page.
+    reply.redirect(redirectUrl, 302);
   }
 }
 

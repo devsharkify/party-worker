@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Injectable, Logger } from "@nestjs/common";
 
 export const PAYMENT_PROVIDER = Symbol("PAYMENT_PROVIDER");
@@ -23,7 +24,7 @@ export class MockPaymentProvider implements PaymentProvider {
   private readonly log = new Logger("MockPaymentProvider");
 
   async createOrder(input: { userId: string; amountInr: number }): Promise<CreateOrderResult> {
-    const orderId = `mock_order_${Date.now()}`;
+    const orderId = `mock_order_${randomUUID()}`;
     this.log.log(`create UPI order ${orderId} for ${input.userId} ₹${input.amountInr}`);
     return { orderId, amountInr: input.amountInr };
   }

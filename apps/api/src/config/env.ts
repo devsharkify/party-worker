@@ -92,7 +92,7 @@ const EnvSchema = z.object({
 
   // Set PAYMENT_PROVIDER=razorpay to use Razorpay; also set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.
   PAYMENT_PROVIDER: z.enum(["mock", "razorpay"]).default("mock"),
-  MEMBERSHIP_FEE_INR: z.coerce.number().default(100),
+  MEMBERSHIP_FEE_INR: z.coerce.number().int().positive().default(100),
   // Razorpay API credentials — required when PAYMENT_PROVIDER=razorpay.
   // Key ID and Key Secret from the Razorpay Dashboard (Settings > API Keys).
   RAZORPAY_KEY_ID: z.string().optional(),
@@ -112,6 +112,43 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+/**
+ * Settings that would leave a PRODUCTION deploy open or unable to log anyone in.
+ * Returned as a list so an operator sees every problem at once.
+ */
+export function productionProblems(env: Env): string[] {
+  const problems: string[] = [];
+  if (env.ALLOW_TEST_LOGINS === "true") {
+    problems.push("ALLOW_TEST_LOGINS must not be 'true' in production — it enables OTP backdoors.");
+  }
+  if (env.OTP_PROVIDER === "fake" || env.OTP_PROVIDER === "msg91") {
+    // "fake" accepts DEV_OTP_CODE for every number; "msg91" was never implemented
+    // and silently fell back to the fake provider.
+    problems.push(
+      `OTP_PROVIDER=${env.OTP_PROVIDER} lets anyone sign in with the dev code. Use authkey or whatsapp.`,
+    );
+  }
+  if (env.OTP_PROVIDER === "authkey" && !env.AUTHKEY_API_KEY) {
+    problems.push("OTP_PROVIDER=authkey requires AUTHKEY_API_KEY.");
+  }
+  if (
+    env.OTP_PROVIDER === "whatsapp" &&
+    (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID)
+  ) {
+    problems.push(
+      "OTP_PROVIDER=whatsapp requires WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID.",
+    );
+  }
+  if (env.PAYMENT_PROVIDER === "razorpay" && (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET)) {
+    problems.push("PAYMENT_PROVIDER=razorpay requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
+  }
+  return problems;
+}
+
+/** Mock payments approve everything, so they must never activate a real membership. */
+export const paymentsEnabled = (env: Env): boolean =>
+  env.PAYMENT_PROVIDER !== "mock" || env.NODE_ENV !== "production";
+
 /** Dev-default secrets that must never survive into production. */
 const DEV_DEFAULT_SECRETS: Record<string, string> = {
   JWT_ACCESS_SECRET: "dev-access-secret-change-me",
@@ -125,6 +162,11 @@ export function loadEnv(): Env {
   // either prefix works. IK_* takes precedence if both are set.
   process.env.IK_PRIVATE_KEY ??= process.env.IMAGEKIT_PRIVATE_KEY;
   process.env.IK_URL_ENDPOINT ??= process.env.IMAGEKIT_URL_ENDPOINT;
+  // On Railway a missing NODE_ENV must not mean "development": that would skip
+  // every check below and serve insecure cookies.
+  if (process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_ENVIRONMENT_NAME) {
+    process.env.NODE_ENV ??= "production";
+  }
   const env = EnvSchema.parse(process.env);
   // Fail fast on boot if a production deploy is still running on dev secrets,
   // or if test-login backdoors are left enabled. Better a crash than a breach.
@@ -139,10 +181,9 @@ export function loadEnv(): Env {
       );
     }
     if (env.NODE_ENV === "production") {
-      if (env.ALLOW_TEST_LOGINS === "true") {
-        throw new Error(
-          "ALLOW_TEST_LOGINS must not be 'true' in production — it enables OTP backdoors.",
-        );
+      const problems = productionProblems(env);
+      if (problems.length) {
+        throw new Error(`Refusing to boot in production:\n- ${problems.join("\n- ")}`);
       }
     }
     if (env.INSTAGRAM_PROVIDER === "postiz" && !env.POSTIZ_API_KEY) {

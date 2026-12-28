@@ -11,10 +11,17 @@ import { markOnboarded } from "../../src/lib/onboarding";
 import { colors, fontFamily, fontWeight, lh, radius, shadow } from "../../src/theme";
 import { useAuth } from "../../src/auth/auth-context";
 
-type PermState = "idle" | "granted" | "denied";
+// "unavailable": permission given, but this device could not be registered.
+type PermState = "idle" | "granted" | "denied" | "unavailable";
+
+const UNAVAILABLE = {
+  te: "ఈ పరికరంలో నోటిఫికేషన్లు సెటప్ కాలేదు. ప్రస్తుతానికి మీకు అలర్ట్‌లు రావు.",
+  en: "Notifications could not be set up on this device. You will not get alerts for now.",
+};
 
 export default function EnablePush() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const te = i18n.language === "te";
   const router = useRouter();
   const { api } = useAuth();
   const [permState, setPermState] = useState<PermState>("idle");
@@ -25,10 +32,14 @@ export default function EnablePush() {
     try {
       const { status } = await Notifications.requestPermissionsAsync();
       const result: PermState = status === "granted" ? "granted" : "denied";
-      setPermState(result);
+      // There is no web push, so never claim alerts are on there.
+      if (result === "granted" && Platform.OS === "web") {
+        setPermState("unavailable");
+        return;
+      }
 
-      // Register the Expo push token with the API — native only
-      if (result === "granted" && Platform.OS !== "web") {
+      // Register the Expo push token with the API before reporting success
+      if (result === "granted") {
         try {
           const tokenData = await Notifications.getExpoPushTokenAsync({
             projectId:
@@ -39,9 +50,12 @@ export default function EnablePush() {
             body: JSON.stringify({ token: tokenData.data, platform: Platform.OS }),
           });
         } catch {
-          // Non-critical — token registration failure should not block onboarding
+          // Does not block onboarding, but the worker is told the truth.
+          setPermState("unavailable");
+          return;
         }
       }
+      setPermState(result);
     } finally {
       setBusy(false);
     }
@@ -59,8 +73,8 @@ export default function EnablePush() {
           <View style={st.iconRing}>
             <Feather name="bell" size={48} color={colors.primary} />
           </View>
-          <Text style={st.titleTe}>{t("onboarding.enableNotifTitleTe")}</Text>
-          <Text style={st.titleEn}>{t("onboarding.enableNotifTitle")}</Text>
+          <Text style={st.titleMain}>{t(te ? "onboarding.enableNotifTitleTe" : "onboarding.enableNotifTitle")}</Text>
+          <Text style={st.titleOther}>{t(te ? "onboarding.enableNotifTitle" : "onboarding.enableNotifTitleTe")}</Text>
           <Text style={st.body}>{t("onboarding.enableNotifBody")}</Text>
         </View>
 
@@ -71,9 +85,15 @@ export default function EnablePush() {
               <Text style={st.statusTextGranted}>{t("onboarding.notifGranted")}</Text>
             </View>
           )}
-          {permState === "denied" && (
+          {(permState === "denied" || permState === "unavailable") && (
             <View style={[st.statusRow, st.statusRowDenied]}>
-              <Text style={st.statusTextDenied}>{t("onboarding.notifDenied")}</Text>
+              <Text style={st.statusTextDenied}>
+                {permState === "denied"
+                  ? t("onboarding.notifDenied")
+                  : i18n.language === "en"
+                    ? UNAVAILABLE.en
+                    : UNAVAILABLE.te}
+              </Text>
             </View>
           )}
         </View>
@@ -139,7 +159,7 @@ const st = StyleSheet.create({
     ...shadow,
   },
   bell: {},
-  titleTe: {
+  titleMain: {
     fontSize: 26,
     fontWeight: fontWeight.heavy,
     color: colors.primary,
@@ -147,7 +167,7 @@ const st = StyleSheet.create({
     fontFamily: fontFamily,
     lineHeight: lh(26),
   },
-  titleEn: {
+  titleOther: {
     fontSize: 16,
     fontWeight: fontWeight.semibold,
     color: colors.textMuted,

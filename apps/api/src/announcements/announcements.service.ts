@@ -72,7 +72,11 @@ export class AnnouncementsService {
 
   /** Announcements visible to the user: org-wide, or aimed at any unit on the
    *  user's ancestor chain (self up to the root). Newest first. */
-  async list(user: { id: string }): Promise<AnnouncementResponse[]> {
+  async list(user: { id: string; role: Role }): Promise<AnnouncementResponse[]> {
+    if (HQ_ROLES.has(user.role)) {
+      const all = await this.prisma.announcement.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
+      return all.map((r) => this.toResponse(r));
+    }
     const author = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     const ancestorIds = (await this.org.getAncestorChain(author.orgUnitId)).map((n) => n.id);
 

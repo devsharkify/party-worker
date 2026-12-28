@@ -3,6 +3,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -22,6 +23,8 @@ export interface IssuedTokens {
 
 @Injectable()
 export class AuthService {
+  private readonly log = new Logger("AuthService");
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
@@ -92,14 +95,22 @@ export class AuthService {
     /**
      * Dispatch the OTP via the configured provider.
      * - OTP_PROVIDER=authkey  → Authkey.io SMS
-     * - OTP_PROVIDER=whatsapp → Meta WhatsApp Business Cloud API; if the API
-     *   call fails the provider logs the error and returns without throwing,
-     *   so the challenge record is still saved and the user can retry.
-     *   Fallback logic (e.g. SMS after WhatsApp failure) lives inside the
-     *   provider itself — this call site does not need to change.
+     * - OTP_PROVIDER=whatsapp → Meta WhatsApp Business Cloud API
      * - OTP_PROVIDER=fake     → logs code to console, no real delivery.
+     * Providers throw when delivery fails, so the user is told to retry
+     * instead of waiting for a code that never comes.
      */
-    if (!isTestNumber) await this.otp.send(phone, code);
+    if (!isTestNumber) {
+      try {
+        await this.otp.send(phone, code);
+      } catch (e) {
+        this.log.error(`OTP delivery failed: ${(e as Error).message}`);
+        throw new HttpException(
+          "We could not send the OTP right now. Please try again in a minute.",
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+    }
 
     return { sent: true, devHint: (isTestNumber && this.env.OTP_PROVIDER === "fake") ? this.env.DEV_OTP_CODE : undefined };
   }
@@ -115,17 +126,25 @@ export class AuthService {
     if (challenge.attempts >= 5) {
       throw new UnauthorizedException("Too many incorrect attempts. Request a new OTP.");
     }
+    // Spend an attempt BEFORE comparing, in one conditional write, so parallel
+    // guesses can't all read attempts=0 and slip past the limit.
+    const spent = await this.prisma.otpChallenge.updateMany({
+      where: { id: challenge.id, consumed: false, attempts: { lt: 5 } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (spent.count === 0) {
+      throw new UnauthorizedException("Too many incorrect attempts. Request a new OTP.");
+    }
     if (challenge.codeHash !== sha256(code)) {
-      await this.prisma.otpChallenge.update({
-        where: { id: challenge.id },
-        data: { attempts: { increment: 1 } },
-      });
       throw new UnauthorizedException("Incorrect OTP.");
     }
-    await this.prisma.otpChallenge.update({
-      where: { id: challenge.id },
+    const consumed = await this.prisma.otpChallenge.updateMany({
+      where: { id: challenge.id, consumed: false },
       data: { consumed: true },
     });
+    if (consumed.count === 0) {
+      throw new UnauthorizedException("OTP expired or not found. Request a new one.");
+    }
 
     const user = await this.prisma.user.findUnique({ where: { phone } });
     if (!user) {
@@ -197,10 +216,14 @@ export class AuthService {
       throw new UnauthorizedException("Session expired. Please log in again.");
     }
 
-    await this.prisma.refreshToken.update({
-      where: { id: record.id },
+    // Only one caller may rotate a given token.
+    const rotated = await this.prisma.refreshToken.updateMany({
+      where: { id: record.id, revoked: false },
       data: { revoked: true },
     });
+    if (rotated.count === 0) {
+      throw new UnauthorizedException("Session expired. Please log in again.");
+    }
 
     const user = await this.prisma.user.findUnique({ where: { id: record.userId } });
     if (!user) throw new UnauthorizedException();

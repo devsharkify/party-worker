@@ -26,6 +26,7 @@ interface Submission {
   type: "image" | "video";
   sourceUrl: string;
   thumbnailUrl: string | null;
+  canApprove: boolean;
   videoDurationSec: number | null;
   captionVariants: { te?: string; en?: string } | null;
   submittedByName: string;
@@ -47,12 +48,16 @@ const L = {
   rejected: { te: "తిరస్కరించబడింది", en: "Rejected" },
   failed: { te: "విఫలమైంది", en: "Action failed" },
   notAllowed: { te: "ఈ స్క్రీన్ నాయకులకు మాత్రమే", en: "This screen is for leaders only" },
+  waiting: {
+    te: "HQ MCMC ధృవీకరణ కోసం వేచి ఉంది",
+    en: "Waiting for HQ to add the MCMC certificate",
+  },
   by: { te: "పంపినవారు", en: "By" },
 };
 
 export default function ReviewSubmissionsScreen() {
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const ll = (k: keyof typeof L) => L[k][lang] ?? L[k].en;
   const { api, user } = useAuth();
   const isReviewer =
@@ -82,7 +87,7 @@ export default function ReviewSubmissionsScreen() {
   if (!isReviewer) {
     return (
       <View style={st.center}>
-        <Stack.Screen options={{ title: ll("title") }} />
+        <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
         <StateView tone="error" title={ll("title")} message={ll("notAllowed")} />
       </View>
     );
@@ -91,7 +96,7 @@ export default function ReviewSubmissionsScreen() {
   if (subs.error) {
     return (
       <View style={st.center}>
-        <Stack.Screen options={{ title: ll("title") }} />
+        <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
         <StateView tone="error" title={ll("title")} message={subs.error} onRetry={() => void subs.reload()} />
       </View>
     );
@@ -105,7 +110,7 @@ export default function ReviewSubmissionsScreen() {
         <RefreshControl refreshing={subs.refreshing} onRefresh={() => void subs.refresh()} />
       }
     >
-      <Stack.Screen options={{ title: ll("title") }} />
+      <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
 
       {subs.loading ? (
         [0, 1].map((i) => (
@@ -158,6 +163,8 @@ export default function ReviewSubmissionsScreen() {
                 style={st.noteInput}
               />
 
+              {s.canApprove ? null : <Text style={st.waiting}>⏳ {ll("waiting")}</Text>}
+
               <View style={st.actions}>
                 <Pressable
                   onPress={() => void act(s.id, "reject")}
@@ -167,14 +174,16 @@ export default function ReviewSubmissionsScreen() {
                   <Feather name="x" size={15} color="#991B1B" />
                   <Text style={st.rejectText}>{ll("reject")}</Text>
                 </Pressable>
-                <Pressable
-                  onPress={() => void act(s.id, "approve")}
-                  disabled={busyId === s.id}
-                  style={({ pressed }) => [st.approveBtn, (pressed || busyId === s.id) && { opacity: 0.85 }]}
-                >
-                  <Feather name="check" size={15} color="#fff" />
-                  <Text style={st.approveText}>{ll("approve")}</Text>
-                </Pressable>
+                {s.canApprove ? (
+                  <Pressable
+                    onPress={() => void act(s.id, "approve")}
+                    disabled={busyId === s.id}
+                    style={({ pressed }) => [st.approveBtn, (pressed || busyId === s.id) && { opacity: 0.85 }]}
+                  >
+                    <Feather name="check" size={15} color="#fff" />
+                    <Text style={st.approveText}>{ll("approve")}</Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           );
@@ -185,8 +194,8 @@ export default function ReviewSubmissionsScreen() {
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.cardMuted },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cardMuted },
+  wrap: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
   emptyBox: { alignItems: "center", paddingVertical: 40, gap: 8 },
   emptyTitle: { fontWeight: "700", fontSize: 16, color: colors.text, fontFamily, lineHeight: lh(16) },
   emptyHint: { color: colors.textMuted, fontSize: 13, textAlign: "center", lineHeight: 19, paddingHorizontal: 24, fontFamily },
@@ -205,7 +214,7 @@ const st = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  durText: { color: "#fff", fontSize: 11, fontWeight: "700", fontFamily },
+  durText: { color: "#fff", fontSize: 12, fontWeight: "700", fontFamily },
   cardTitle: { fontWeight: "700", fontSize: 15, color: colors.text, fontFamily, lineHeight: lh(15) },
   meta: { color: colors.textMuted, fontSize: 12, marginTop: 2, fontFamily },
   caption: { color: colors.text, fontSize: 13, marginTop: 6, lineHeight: 19, fontFamily },
@@ -221,6 +230,7 @@ const st = StyleSheet.create({
     marginTop: 10,
     fontFamily,
   },
+  waiting: { color: "#92400E", fontSize: 13, marginTop: 10, fontFamily, lineHeight: lh(13) },
   actions: { flexDirection: "row", gap: 10, marginTop: 10 },
   rejectBtn: {
     flex: 1,

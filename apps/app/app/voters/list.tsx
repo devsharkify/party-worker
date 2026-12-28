@@ -13,6 +13,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
+import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { RowSkeleton } from "../../src/components/Skeleton";
@@ -37,7 +38,7 @@ export default function VoterList() {
   const router = useRouter();
   const { api } = useAuth();
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const params = useLocalSearchParams<{ orgUnitId?: string; name?: string }>();
   const orgUnitId = params.orgUnitId ?? "";
   const unitName = params.name ?? "";
@@ -162,15 +163,19 @@ export default function VoterList() {
 
   return (
     <View style={st.fill}>
-      <View style={st.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Feather name="arrow-left" size={22} color={colors.text} />
-        </Pressable>
-        <Text style={st.headerTitle} numberOfLines={1}>
-          {unitName || (lang === "te" ? "ఓటర్ల జాబితా" : "Voter list")}
-        </Text>
-        <View style={{ width: 22 }} />
-      </View>
+      <ScreenHeader
+        title={unitName || (lang === "te" ? "ఓటర్ల జాబితా" : "Voter list")}
+        right={
+          <Pressable
+            onPress={() => router.push({ pathname: "/voters/ask", params: { boothId: orgUnitId, name: unitName } })}
+            accessibilityRole="button"
+            style={({ pressed }) => [st.ask, pressed && { opacity: 0.75 }]}
+          >
+            <Feather name="mic" size={16} color={colors.primary} />
+            <Text style={st.askText}>{lang === "te" ? "అడగండి" : "Ask"}</Text>
+          </Pressable>
+        }
+      />
 
       {error && items.length === 0 ? (
         <StateView
@@ -247,16 +252,17 @@ function Chip({
 }
 
 const st = StyleSheet.create({
+  ask: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+  },
+  askText: { fontSize: 14, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(14) },
   fill: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12,
-    paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14,
-    backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  headerTitle: {
-    flex: 1, textAlign: "center",
-    fontSize: 17, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(17),
-  },
   searchBar: {
     flexDirection: "row", alignItems: "center", gap: 8,
     backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,

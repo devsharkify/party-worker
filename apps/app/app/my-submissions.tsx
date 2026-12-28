@@ -48,7 +48,7 @@ function timeAgo(iso: string, lang: "te" | "en") {
 
 export default function MySubmissionsScreen() {
   const { i18n } = useTranslation();
-  const lang = (i18n.language as "te" | "en") ?? "te";
+  const lang = (i18n.language as "te" | "en") ?? "en";
   const ll = (k: keyof typeof L) => L[k][lang] ?? L[k].en;
   const router = useRouter();
   const subs = useApi<MySubmission[]>("/creatives/submissions/mine");
@@ -56,7 +56,7 @@ export default function MySubmissionsScreen() {
   if (subs.error) {
     return (
       <View style={st.center}>
-        <Stack.Screen options={{ title: ll("title") }} />
+        <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
         <StateView tone="error" title={ll("title")} message={subs.error} onRetry={() => void subs.reload()} />
       </View>
     );
@@ -70,7 +70,7 @@ export default function MySubmissionsScreen() {
         <RefreshControl refreshing={subs.refreshing} onRefresh={() => void subs.refresh()} />
       }
     >
-      <Stack.Screen options={{ title: ll("title") }} />
+      <Stack.Screen options={{ headerShown: true, title: ll("title") }} />
 
       <Pressable
         onPress={() => router.push("/submit-content")}
@@ -127,8 +127,8 @@ export default function MySubmissionsScreen() {
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.cardMuted },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cardMuted },
+  wrap: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
   newBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -160,5 +160,5 @@ const st = StyleSheet.create({
   cardTime: { color: colors.textMuted, fontSize: 12, marginTop: 2, fontFamily },
   note: { color: "#991B1B", fontSize: 12, marginTop: 4, lineHeight: 17, fontFamily },
   chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  chipText: { fontWeight: "700", fontSize: 11, fontFamily },
+  chipText: { fontWeight: "700", fontSize: 12, fontFamily },
 });

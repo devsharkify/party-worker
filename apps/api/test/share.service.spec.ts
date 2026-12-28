@@ -24,13 +24,14 @@ function makeAssisted() {
   return { buildDeepLinks: vi.fn().mockReturnValue({ whatsapp: "wa://x" }) };
 }
 
-const creative = { id: "c1", sourceKey: "creatives/c1.png", captionVariants: { te: "తెలుగు", en: "English" } };
+const creative = { id: "c1", published: true, sourceKey: "creatives/c1.png", captionVariants: { te: "తెలుగు", en: "English" } };
 const user = { id: "u1", preferredLanguage: "te" };
 
 function makePrisma(overrides: Record<string, any> = {}) {
   return {
     creative: { findUniqueOrThrow: vi.fn().mockResolvedValue(creative) },
     user: { findUniqueOrThrow: vi.fn().mockResolvedValue(user) },
+    partySetting: { findUnique: vi.fn().mockResolvedValue(null) },
     personalizedRender: { findFirst: vi.fn().mockResolvedValue(null) },
     shareEvent: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -39,6 +40,7 @@ function makePrisma(overrides: Record<string, any> = {}) {
         Promise.resolve({ id: "se1", trackedLinkId: "tl1", basePointsAwarded: 0, ...data }),
       ),
       update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     ...overrides,
   };
@@ -72,6 +74,13 @@ describe("ShareService.share (prepare)", () => {
     expect(res.mediaUrl).toBe("https://cdn/creatives/c1.png");
   });
 
+  it("refuses a post that is not published", async () => {
+    const prisma = makePrisma({ creative: { findUniqueOrThrow: vi.fn().mockResolvedValue({ ...creative, published: false }) } });
+    const svc = new ShareService(prisma as any, makeScoring() as any, makeMissions() as any, makeAssisted() as any, makeStorage() as any, env);
+    await expect(svc.share("u1", "c1")).rejects.toThrow(/not available/);
+    expect(prisma.shareEvent.create).not.toHaveBeenCalled();
+  });
+
   it("reuses the existing share event (no duplicate tracked links)", async () => {
     const existing = { id: "se1", trackedLinkId: "tl1", basePointsAwarded: SCORING.SHARE_BASE };
     const prisma = makePrisma({
@@ -98,8 +107,9 @@ describe("ShareService.confirm", () => {
     const res = await svc.confirm("u1", "se1", "whatsapp");
 
     expect(res.pointsAwarded).toBe(SCORING.SHARE_BASE);
-    expect(prisma.shareEvent.update).toHaveBeenCalledWith(
+    expect(prisma.shareEvent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: { id: "se1", basePointsAwarded: 0 },
         data: expect.objectContaining({ channel: "whatsapp", basePointsAwarded: SCORING.SHARE_BASE }),
       }),
     );
@@ -114,6 +124,7 @@ describe("ShareService.confirm", () => {
     prisma.shareEvent.findUniqueOrThrow = vi
       .fn()
       .mockResolvedValue({ id: "se1", userId: "u1", basePointsAwarded: SCORING.SHARE_BASE });
+    prisma.shareEvent.updateMany.mockResolvedValue({ count: 0 });
     const scoring = makeScoring();
     const svc = new ShareService(prisma as any, scoring as any, makeMissions() as any, makeAssisted() as any, makeStorage() as any, env);
 

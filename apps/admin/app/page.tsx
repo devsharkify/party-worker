@@ -1,11 +1,13 @@
 "use client";
-import { useCallback, useContext, useEffect, useMemo, useState, createContext } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, createContext } from "react";
 import type {
   AdminGrievanceRow,
   AdminStats,
   AdminUserRow,
+  ApiCall,
   CreativeType,
   EventItem,
+  FinishUploadDto,
   GrievanceStatus,
   NewsItem,
   OrgMemberRow,
@@ -14,10 +16,12 @@ import type {
   OnboardResult,
   RenderTemplate,
   Role,
+  UploadStep,
 } from "@pw/shared";
 import {
   assignableRoles,
   childTypeOf,
+  DEFAULT_TEMPLATE,
   ORG_LEVELS,
   ORG_TYPE_LABEL,
   roleFitsUnit,
@@ -25,12 +29,21 @@ import {
 import { useAdmin } from "../src/admin-auth";
 import { EmptyState, SectionHeader, SkeletonRow, StatCard, useToast } from "../src/ui";
 import { TemplateDesigner } from "../src/template-designer";
+import { PosterCanvas } from "../src/template-maker/poster-canvas";
+import { SAMPLE_PEOPLE } from "../src/template-maker/pictures";
+import { LeaderPhotoProvider } from "../src/template-maker/leader-photo";
+import { VideoEditor } from "../src/video-editor";
+import { sendVideo, stepLabel } from "../src/video-upload";
 import { AnalyticsSection } from "../src/analytics-section";
 import { SubmissionsSection } from "../src/submissions-section";
 import { TRSLogo } from "../src/TRSLogo";
 import { BulkImport } from "../src/bulk-import";
 import { VotersSection } from "../src/voters-section";
 import { BoothHealthSection } from "../src/booth-health-section";
+import { LoadError } from "../src/load-error";
+import { CERT_ID_PLACEHOLDER, isValidCertId } from "../src/cert-id";
+import { orderTree } from "../src/org-tree";
+import { UnitSelect } from "../src/unit-select";
 
 /* ------------------------------------------------------------------ */
 /* Admin language context (te / en toggle)                            */
@@ -48,7 +61,7 @@ const NAV_LABELS: Record<string, { en: string; te: string }> = {
   studio:         { en: "Studio",                te: "స్టూడియో" },
   submissions:    { en: "Submissions",           te: "సమర్పణలు" },
   templates:      { en: "Templates",             te: "టెంప్లేట్లు" },
-  organization:   { en: "Organization",          te: "సంఘటన" },
+  organization:   { en: "Organization",          te: "సంస్థాగతం" },
   news:           { en: "News",                  te: "వార్తలు" },
   grievances:     { en: "Grievances",            te: "ఫిర్యాదులు" },
   events:         { en: "Events",                te: "ఈవెంట్లు" },
@@ -86,13 +99,13 @@ export default function Page() {
 function NotAuthorized() {
   const { user, logout } = useAdmin();
   return (
-    <div className="grid min-h-screen place-items-center bg-navy p-6">
+    <div className="grid min-h-screen place-items-center bg-paper p-6">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-xl">
-        <h1 className="text-xl font-extrabold">HQ access only</h1>
+        <h1 className="text-xl font-bold">HQ access only</h1>
         <p className="mt-2 text-sm text-slate-500">
           {user?.name} ({user?.role}) is not an HQ admin. Log in with an HQ account.
         </p>
-        <button onClick={logout} className="mt-5 rounded-lg bg-saffron px-5 py-2 font-bold text-white">
+        <button onClick={logout} className="mt-5 rounded-lg bg-saffron px-5 py-2 font-bold text-navydark">
           Switch account
         </button>
       </div>
@@ -132,18 +145,27 @@ function Login() {
     }
   }
   return (
-    <div className="grid min-h-screen place-items-center bg-gradient-to-b from-navy to-navydark p-6">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
-        <div className="mx-auto mb-3 flex items-center justify-center" style={{filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.22))"}}>
-          <TRSLogo size={72} showBanner borderRadius={8} />
+    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+      <div className="flex flex-col justify-center gap-6 bg-gradient-to-br from-navy to-navydark px-8 py-10 text-white lg:px-16">
+        <TRSLogo size={96} showBanner borderRadius={12} />
+        <div>
+          <p className="text-4xl font-bold leading-tight lg:text-6xl">myTRS HQ</p>
+          <p className="mt-3 max-w-md text-lg text-white/80">
+            Workers, voters, posters and news for the whole state, in one place.
+          </p>
         </div>
-        <h1 className="text-center text-2xl font-extrabold">myTRS — HQ</h1>
-        <p className="mb-6 text-center text-sm text-slate-500">Content studio &amp; compliance</p>
+      </div>
+      <div className="flex items-start justify-center p-6 pt-12 lg:items-center lg:pt-6">
+      <div className="w-full max-w-sm">
+        <h1 className="mb-6 text-3xl font-bold">Sign in</h1>
 
         {step === "phone" ? (
           <>
-            <label className="mb-1 block text-sm font-semibold">Admin mobile number</label>
+            <label htmlFor="admin-phone" className="mb-1 block text-sm font-semibold">Admin mobile number</label>
             <input
+              id="admin-phone"
+              type="tel"
+              autoComplete="tel"
               className="mb-4 w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -153,15 +175,18 @@ function Login() {
             <button
               onClick={send}
               disabled={busy}
-              className="w-full rounded-lg bg-saffron py-3 font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+              className="w-full rounded-lg bg-saffron py-3 font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
             >
               {busy ? "Sending…" : "Send OTP"}
             </button>
           </>
         ) : (
           <>
-            <label className="mb-1 block text-sm font-semibold">Enter OTP</label>
+            <label htmlFor="admin-otp" className="mb-1 block text-sm font-semibold">Enter OTP</label>
             <input
+              id="admin-otp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
               className="mb-2 w-full rounded-lg border border-slate-300 px-4 py-3 tracking-[0.3em] outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={code}
               onChange={(e) => setCode(e.target.value)}
@@ -171,7 +196,7 @@ function Login() {
             <button
               onClick={verify}
               disabled={busy}
-              className="w-full rounded-lg bg-saffron py-3 font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+              className="w-full rounded-lg bg-saffron py-3 font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
             >
               {busy ? "Verifying…" : "Verify & enter"}
             </button>
@@ -183,7 +208,8 @@ function Login() {
             </button>
           </>
         )}
-        {err ? <p className="mt-4 text-center text-sm font-semibold text-red-600">{err}</p> : null}
+        {err ? <p role="alert" className="mt-4 text-sm font-semibold text-red-700">{err}</p> : null}
+      </div>
       </div>
     </div>
   );
@@ -215,99 +241,131 @@ type Section =
   | "voters"
   | "boothhealth";
 
-const NAV: { id: Section; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "people", label: "People" },
-  { id: "studio", label: "Studio" },
-  { id: "submissions", label: "Submissions" },
-  { id: "templates", label: "Templates" },
-  { id: "organization", label: "Organization" },
-  { id: "news", label: "News" },
-  { id: "grievances", label: "Grievances" },
-  { id: "events", label: "Events" },
-  { id: "missions", label: "Trend Missions" },
-  { id: "broadcast", label: "Broadcast & Insights" },
-  { id: "analytics", label: "Analytics" },
-  { id: "polls", label: "Polls" },
-  { id: "crisis", label: "Crisis" },
-  { id: "opposition", label: "Opposition" },
-  { id: "boothtasks", label: "Booth Tasks" },
-  { id: "wagroups", label: "WA Groups" },
-  { id: "canvassing", label: "Canvassing" },
-  { id: "voters", label: "Voters" },
-  { id: "boothhealth", label: "Booth Health" },
+const NAV: { title: { en: string; te: string }; items: Section[] }[] = [
+  { title: { en: "", te: "" }, items: ["overview"] },
+  { title: { en: "People", te: "సభ్యులు" }, items: ["people", "organization"] },
+  { title: { en: "Field work", te: "క్షేత్ర పని" }, items: ["voters", "canvassing", "boothhealth", "boothtasks", "grievances", "events"] },
+  { title: { en: "Content", te: "కంటెంట్" }, items: ["studio", "submissions", "templates", "news", "polls"] },
+  { title: { en: "Outreach", te: "ప్రచారం" }, items: ["missions", "broadcast", "wagroups", "crisis", "opposition"] },
+  { title: { en: "Results", te: "ఫలితాలు" }, items: ["analytics"] },
 ];
+
+function SideNav({ section, lang, onPick }: { section: Section; lang: AdminLang; onPick: (s: Section) => void }) {
+  return (
+    <nav aria-label="Sections" className="flex-1 overflow-y-auto px-3 pb-4 [scrollbar-width:thin]">
+      {NAV.map((group) => (
+        <div key={group.title.en || "home"} className="mt-3">
+          {group.title.en ? (
+            <div className="px-3 pb-1 text-xs font-medium text-slate-400">{group.title[lang]}</div>
+          ) : null}
+          {group.items.map((id) => {
+            const active = section === id;
+            return (
+              <button
+                key={id}
+                aria-current={active ? "page" : undefined}
+                onClick={() => onPick(id)}
+                className={`block w-full rounded-lg px-3 py-1.5 text-left text-[15px] transition ${
+                  active ? "bg-navy font-semibold text-white" : "font-medium text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {NAV_LABELS[id]?.[lang] ?? id}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
 
 function Dashboard() {
   const { user, logout } = useAdmin();
   const [section, setSection] = useState<Section>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+
+  // Phone menu: the keyboard goes in with it, Escape closes it, and focus returns to the button.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const opener = menuButton.current;
+    sidebar.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      requestAnimationFrame(() => opener?.focus());
+    };
+  }, [menuOpen]);
   const [lang, setLang] = useState<AdminLang>("en");
   const langCtx = useMemo(() => ({ lang, toggle: () => setLang((l) => (l === "en" ? "te" : "en")) }), [lang]);
 
   return (
     <AdminLangCtx.Provider value={langCtx}>
-    <div className="min-h-screen bg-slate-100">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-navy text-white shadow-sm">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 pt-4">
-          <div className="flex items-baseline gap-3">
-            <div className="flex items-center gap-2.5">
-              <TRSLogo size={32} showBanner={false} borderRadius={4} />
-              <span className="text-lg font-extrabold">myTRS HQ</span>
-            </div>
-            <span className="hidden text-sm text-slate-300 sm:inline">Content Studio &amp; Compliance</span>
-          </div>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="hidden text-slate-300 sm:inline">{user?.name}</span>
-            <button
-              onClick={langCtx.toggle}
-              title="Toggle language"
-              className="rounded-md bg-white/10 px-3 py-1.5 font-semibold transition hover:bg-white/20"
-            >
-              {lang === "en" ? "తెలుగు" : "English"}
-            </button>
-            <button
-              onClick={logout}
-              className="rounded-md bg-white/10 px-3 py-1.5 font-semibold transition hover:bg-white/20"
-            >
-              {lang === "en" ? "Log out" : "లాగ్ అవుట్"}
-            </button>
-          </div>
+    <div className="min-h-screen bg-paper lg:pl-64">
+      {menuOpen ? (
+        <button
+          aria-label={lang === "en" ? "Close menu" : "మెనూ మూసివేయండి"}
+          onClick={() => setMenuOpen(false)}
+          className="fixed inset-0 z-40 bg-navydark/40 lg:hidden"
+        />
+      ) : null}
+      <aside
+        ref={sidebar}
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:visible lg:translate-x-0 ${
+          menuOpen ? "visible translate-x-0" : "invisible -translate-x-full"
+        }`}
+      >
+        <div className="flex items-center gap-3 px-5 pt-5">
+          <TRSLogo size={40} showBanner={false} borderRadius={10} />
+          <span className="text-xl font-bold">myTRS HQ</span>
         </div>
-        {/* Segmented section nav (no routing — local state) */}
-        <nav className="mx-auto max-w-6xl px-6">
-          <div className="mt-3 flex gap-1 overflow-x-auto pb-1.5" role="tablist" aria-label="Sections">
-            {NAV.map((n) => {
-              const active = section === n.id;
-              const label = NAV_LABELS[n.id]?.[lang] ?? n.label;
-              return (
-                <button
-                  key={n.id}
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSection(n.id)}
-                  className={`relative whitespace-nowrap rounded-t-lg px-4 py-2.5 text-sm font-bold transition ${
-                    active ? "text-white" : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  {label}
-                  <span
-                    className={`absolute inset-x-2 -bottom-px h-0.5 rounded-full transition ${
-                      active ? "bg-saffron" : "bg-transparent"
-                    }`}
-                  />
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        <SideNav
+          section={section}
+          lang={lang}
+          onPick={(s) => {
+            setSection(s);
+            setMenuOpen(false);
+            window.scrollTo(0, 0);
+          }}
+        />
+        <div className="border-t border-slate-200 p-4">
+          <div className="truncate font-semibold">{user?.name}</div>
+          <button onClick={logout} className="text-sm font-medium text-slate-500 hover:text-red-700">
+            {lang === "en" ? "Log out" : "లాగ్ అవుట్"}
+          </button>
+        </div>
+      </aside>
+
+      <header inert={menuOpen} className="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-paper px-4 py-3 lg:px-8">
+        <button
+          ref={menuButton}
+          onClick={() => setMenuOpen(true)}
+          aria-label={lang === "en" ? "Open menu" : "మెనూ తెరవండి"}
+          aria-expanded={menuOpen}
+          className="grid h-11 w-11 place-items-center rounded-lg border border-slate-200 bg-white lg:hidden"
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M3 5h14M3 10h14M3 15h14" />
+          </svg>
+        </button>
+        <h1 className="flex-1 truncate text-2xl font-bold">{NAV_LABELS[section]?.[lang] ?? section}</h1>
+        <button
+          onClick={langCtx.toggle}
+          title="Toggle language"
+          className="h-11 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold transition hover:bg-slate-100"
+        >
+          {lang === "en" ? "తెలుగు" : "English"}
+        </button>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-8 p-6">
+      <main inert={menuOpen} className="mx-auto max-w-6xl space-y-8 p-4 lg:p-8">
         {section === "overview" ? <OverviewSection /> : null}
         {section === "people" ? <PeopleSection /> : null}
-        {section === "studio" ? <StudioSection /> : null}
+        {section === "studio" ? <LeaderPhotoProvider><StudioSection /></LeaderPhotoProvider> : null}
         {section === "submissions" ? <SubmissionsSection /> : null}
-        {section === "templates" ? <TemplateDesigner /> : null}
+        {section === "templates" ? <LeaderPhotoProvider><TemplateDesigner /></LeaderPhotoProvider> : null}
         {section === "organization" ? <OrganizationSection /> : null}
         {section === "news" ? <NewsSection /> : null}
         {section === "grievances" ? <GrievancesSection /> : null}
@@ -354,11 +412,14 @@ function OverviewSection() {
   const { api } = useAdmin();
   const { toast } = useToast();
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setStats(await api<AdminStats>("/admin/stats"));
     } catch (e) {
+      setLoadError((e as Error).message);
       toast((e as Error).message, "error");
     }
   }, [api, toast]);
@@ -385,40 +446,42 @@ function OverviewSection() {
     [stats],
   );
 
+  if (loadError) return <LoadError message={loadError} onRetry={load} />;
+
   return (
     <div className="space-y-8">
       {/* Stat tiles */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <StatCard label="Workers" value={stats?.workers ?? 0} accent="navy" loading={loading} />
-        <StatCard label="Active members" value={stats?.membersActive ?? 0} accent="saffron" loading={loading} />
-        <StatCard label="Creatives" value={stats?.creativesTotal ?? 0} accent="navy" loading={loading} />
+        <StatCard label="Workers" value={stats?.workers ?? 0} loading={loading} />
+        <StatCard label="Active members" value={stats?.membersActive ?? 0} loading={loading} />
+        <StatCard label="Creatives" value={stats?.creativesTotal ?? 0} loading={loading} />
         <StatCard
           label="Published"
           value={stats?.creativesPublished ?? 0}
           sub={publishedPct}
-          accent="green"
+         
           loading={loading}
         />
         <StatCard
           label="MCMC certified"
           value={stats?.mcmcCertified ?? 0}
           sub={certifiedPct}
-          accent="saffron"
+         
           loading={loading}
         />
         <StatCard
           label="Total shares"
           value={(stats?.totalShares ?? 0).toLocaleString()}
-          accent="navy"
+         
           loading={loading}
         />
         <StatCard
           label="Total reach"
           value={(stats?.totalReach ?? 0).toLocaleString()}
-          accent="green"
+         
           loading={loading}
         />
-        <StatCard label="Events" value={stats?.events ?? 0} accent="navy" loading={loading} />
+        <StatCard label="Events" value={stats?.events ?? 0} loading={loading} />
       </section>
 
       <div className="grid gap-8 lg:grid-cols-3">
@@ -441,9 +504,9 @@ function OverviewSection() {
                 >
                   <div className="flex items-center gap-3">
                     <span
-                      className={`grid h-8 w-8 place-items-center rounded-full text-sm font-extrabold ${
+                      className={`grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${
                         i === 0
-                          ? "bg-saffron text-white"
+                          ? "bg-saffron text-navydark"
                           : i === 1
                             ? "bg-slate-300 text-slate-700"
                             : i === 2
@@ -455,13 +518,13 @@ function OverviewSection() {
                     </span>
                     <div>
                       <div className="font-bold text-slate-900">{p.name}</div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      <div className="text-xs font-semibold text-slate-400">
                         {TIER_LABEL[p.tier] ?? p.tier}
                       </div>
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-lg font-extrabold text-navy">
+                    <div className="text-lg font-bold text-navy">
                       {p.weeklyLeaguePoints.toLocaleString()}
                     </div>
                     <div className="text-xs text-slate-400">league pts</div>
@@ -531,6 +594,7 @@ interface CreativeRow {
   aiLabeled: boolean;
   mcmcCertId: string | null;
   videoDurationSec: number | null;
+  thumbnailUrl?: string | null;
   /** Org subtree this creative is published to; null = whole org (all workers). */
   targetOrgUnitId: string | null;
   /** Public URL of the source media file, used for social publishing. */
@@ -547,26 +611,37 @@ function StudioSection() {
   const [creatives, setCreatives] = useState<CreativeRow[] | null>(null);
   const [templates, setTemplates] = useState<RenderTemplate[] | null>(null);
   const [org, setOrg] = useState<OrgUnitNode[] | null>(null);
+  const [loadError, setLoadError] = useState<string>();
+  const [templatesError, setTemplatesError] = useState<string>();
 
   const loadCreatives = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setCreatives(await api<CreativeRow[]>("/creatives"));
     } catch (e) {
+      setLoadError((e as Error).message);
       toast((e as Error).message, "error");
     }
   }, [api, toast]);
 
   const loadAux = useCallback(async () => {
-    // Templates + org tree power the studio sidebar; failures degrade gracefully.
+    // Templates + org tree power the studio sidebar.
+    setTemplatesError(undefined);
     const [tpls, tree] = await Promise.allSettled([
       api<RenderTemplate[]>("/templates"),
       api<OrgUnitNode[]>("/org/tree"),
     ]);
     if (tpls.status === "fulfilled") setTemplates(tpls.value);
-    else setTemplates([]);
+    else {
+      setTemplates([]);
+      setTemplatesError((tpls.reason as Error).message);
+    }
     if (tree.status === "fulfilled") setOrg(tree.value);
-    else setOrg([]);
-  }, [api]);
+    else {
+      setOrg([]);
+      toast(`Org tree failed to load: ${(tree.reason as Error).message}`, "error");
+    }
+  }, [api, toast]);
 
   useEffect(() => {
     void loadCreatives();
@@ -587,8 +662,13 @@ function StudioSection() {
           await loadCreatives();
           toast("Draft created.", "success");
         }}
+        api={api}
+        templates={templates ?? []}
         uploadFile={uploadFile}
-        create={(body) => api("/creatives", { method: "POST", body: JSON.stringify(body) })}
+        create={(body) => api<{ id: string }>("/creatives", { method: "POST", body: JSON.stringify(body) })}
+        certify={(id, mcmcCertId) =>
+          api(`/creatives/${id}/certify`, { method: "POST", body: JSON.stringify({ mcmcCertId }) })
+        }
         onError={(m) => toast(m, "error")}
       />
 
@@ -597,7 +677,9 @@ function StudioSection() {
         <section className="lg:col-span-2">
           <SectionHeader title="Creatives" count={creativesLoading ? undefined : totalCreatives} />
           <div className="space-y-3">
-            {creativesLoading ? (
+            {loadError ? (
+              <LoadError message={loadError} onRetry={loadCreatives} />
+            ) : creativesLoading ? (
               [0, 1, 2].map((i) => <SkeletonRow key={i} />)
             ) : totalCreatives === 0 ? (
               <EmptyState glyph="🎨" title="No creatives yet" message="Create your first draft above." />
@@ -608,12 +690,16 @@ function StudioSection() {
                   c={c}
                   org={org}
                   onCertify={async (certId) => {
-                    await api(`/creatives/${c.id}/certify`, {
-                      method: "POST",
-                      body: JSON.stringify({ mcmcCertId: certId }),
-                    });
-                    toast(`Certified "${c.title}" (${certId}).`, "success");
-                    await loadCreatives();
+                    try {
+                      await api(`/creatives/${c.id}/certify`, {
+                        method: "POST",
+                        body: JSON.stringify({ mcmcCertId: certId }),
+                      });
+                      toast(`Certified "${c.title}" (${certId}).`, "success");
+                      await loadCreatives();
+                    } catch (e) {
+                      toast(`Certify failed: ${(e as Error).message}`, "error");
+                    }
                   }}
                   onPublish={async () => {
                     try {
@@ -634,17 +720,21 @@ function StudioSection() {
                     }
                   }}
                   onToggleBreaking={async (isBreaking) => {
-                    await api(`/creatives/${c.id}/breaking`, {
-                      method: "PATCH",
-                      body: JSON.stringify({ isBreaking }),
-                    });
-                    toast(
-                      isBreaking
-                        ? `"${c.title}" marked as BREAKING — push-to-all on publish.`
-                        : `"${c.title}" breaking flag removed.`,
-                      "success",
-                    );
-                    await loadCreatives();
+                    try {
+                      await api(`/creatives/${c.id}/breaking`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ isBreaking }),
+                      });
+                      toast(
+                        isBreaking
+                          ? `"${c.title}" marked as BREAKING — push-to-all on publish.`
+                          : `"${c.title}" breaking flag removed.`,
+                        "success",
+                      );
+                      await loadCreatives();
+                    } catch (e) {
+                      toast(`Update failed: ${(e as Error).message}`, "error");
+                    }
                   }}
                   onDelete={async () => {
                     if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return;
@@ -657,10 +747,16 @@ function StudioSection() {
                     }
                   }}
                   onPostInstagram={async () => {
-                    await api("/social/instagram/publish", {
-                      method: "POST",
-                      body: JSON.stringify({ creativeId: c.id, kind: "feed" }),
-                    });
+                    try {
+                      await api("/social/instagram/publish", {
+                        method: "POST",
+                        body: JSON.stringify({ creativeId: c.id, kind: "feed" }),
+                      });
+                      toast(`Posted "${c.title}" to Instagram.`, "success");
+                    } catch (e) {
+                      toast(`Instagram: ${(e as Error).message}`, "error");
+                      throw e;
+                    }
                   }}
                   onSchedule={async (scheduledAt) => {
                     try {
@@ -683,10 +779,12 @@ function StudioSection() {
         <section>
           <SectionHeader title="Templates" count={auxLoading ? undefined : templateCount} />
           <div className="space-y-3">
-            {auxLoading ? (
+            {templatesError ? (
+              <LoadError message={templatesError} onRetry={loadAux} />
+            ) : auxLoading ? (
               [0, 1].map((i) => <SkeletonRow key={i} />)
             ) : templateCount === 0 ? (
-              <EmptyState glyph="🧩" title="No templates" message="Render templates appear here." />
+              <EmptyState glyph="🧩" title="No templates" message="Make one under Templates. It then appears here." />
             ) : (
               templates!.map((tpl) => <TemplateCard key={tpl.id} t={tpl} />)
             )}
@@ -706,18 +804,7 @@ function TemplateCard({ t }: { t: RenderTemplate }) {
           {t.canvasWidth}×{t.canvasHeight}
         </span>
       </div>
-      <div className="mt-1 text-sm text-slate-500">
-        {t.zones.length} zone{t.zones.length === 1 ? "" : "s"}
-      </div>
-      {t.zones.length ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {t.zones.slice(0, 6).map((z, i) => (
-            <span key={i} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-              {z.kind}
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <PosterCanvas template={t} person={SAMPLE_PEOPLE[0]!.person} className="mt-3 max-h-44 rounded-lg ring-1 ring-slate-200" />
     </div>
   );
 }
@@ -725,14 +812,20 @@ function TemplateCard({ t }: { t: RenderTemplate }) {
 function CreateCreative({
   org,
   onCreated,
+  api,
+  templates,
   uploadFile,
   create,
+  certify,
   onError,
 }: {
   org: OrgUnitNode[] | null;
   onCreated: () => Promise<void>;
+  api: ApiCall;
+  templates: RenderTemplate[];
   uploadFile: (f: File) => Promise<{ key: string }>;
-  create: (body: unknown) => Promise<unknown>;
+  create: (body: unknown) => Promise<{ id: string }>;
+  certify: (id: string, mcmcCertId: string) => Promise<unknown>;
   onError: (m: string) => void;
 }) {
   const [title, setTitle] = useState("");
@@ -740,41 +833,67 @@ function CreateCreative({
   const [te, setTe] = useState("");
   const [en, setEn] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [videoDurationSec, setVideoDurationSec] = useState<string>("");
+  const [templateId, setTemplateId] = useState("");
+  const [videoEdit, setVideoEdit] = useState<FinishUploadDto>({});
+  const [videoStep, setVideoStep] = useState<UploadStep | null>(null);
+  const cancelVideo = useRef<AbortController | null>(null);
   // "" = All workers (org-wide); otherwise an org unit id.
   const [targetOrgUnitId, setTargetOrgUnitId] = useState("");
   const [mcmcCertified, setMcmcCertified] = useState(false);
+  const [mcmcCertId, setMcmcCertId] = useState("");
+  /** Bumped after a save so the file input clears along with the state. */
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const orgLoading = org === null;
 
+  const canCreate = !!title && !!file && (!mcmcCertified || isValidCertId(mcmcCertId));
+
   async function submit() {
-    if (!title) return;
+    if (!canCreate || !file) return;
     setBusy(true);
     try {
-      const sourceKey = file ? (await uploadFile(file)).key : "seed/manifesto.png";
-      await create({
+      cancelVideo.current = new AbortController();
+      const video = type === "video"
+        ? await sendVideo(api, file, { edit: videoEdit, onStep: setVideoStep, signal: cancelVideo.current.signal })
+        : null;
+      const sourceKey = video?.key ?? (await uploadFile(file)).key;
+      const created = await create({
         title,
         type,
         sourceKey,
+        ...(video ? { videoDurationSec: video.durationSec, thumbnailKey: video.thumbnailKey } : {}),
+        ...(templateId ? { templateId } : {}),
         captionVariants: { te, en },
         languages: ["te", "en"],
         ...(targetOrgUnitId ? { targetOrgUnitId } : {}),
-        ...(type === "video" && videoDurationSec ? { videoDurationSec: parseInt(videoDurationSec, 10) } : {}),
-        ...(mcmcCertified ? { mcmcCertified: true } : {}),
       });
+      // Certification is its own call; the draft already exists if it fails.
+      let certifyError: string | undefined;
+      if (mcmcCertified) {
+        try {
+          await certify(created.id, mcmcCertId.trim());
+        } catch (e) {
+          certifyError = (e as Error).message;
+        }
+      }
       setTitle("");
       setTe("");
       setEn("");
       setFile(null);
-      setVideoDurationSec("");
+      setVideoEdit({});
+      setTemplateId("");
       setTargetOrgUnitId("");
       setMcmcCertified(false);
+      setMcmcCertId("");
+      setFileInputKey((k) => k + 1);
       await onCreated();
+      if (certifyError) onError(`Draft created but NOT certified: ${certifyError}`);
     } catch (e) {
       onError((e as Error).message);
     } finally {
       setBusy(false);
+      setVideoStep(null);
     }
   }
 
@@ -791,11 +910,16 @@ function CreateCreative({
         <select
           className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
           value={type}
-          onChange={(e) => setType(e.target.value as CreativeType)}
+          onChange={(e) => {
+              setType(e.target.value as CreativeType);
+              // A picture is not a video: choose the file again.
+              setFile(null);
+              setVideoEdit({});
+              setFileInputKey((k) => k + 1);
+            }}
         >
           <option value="image">Image</option>
           <option value="video">Video</option>
-          <option value="carousel">Carousel</option>
         </select>
         <textarea
           className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
@@ -809,8 +933,22 @@ function CreateCreative({
           value={en}
           onChange={(e) => setEn(e.target.value)}
         />
-        <label className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-slate-600">Design for the worker&apos;s name and photo</span>
+          <select
+            className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
+            value={templateId}
+            onChange={(e) => setTemplateId(e.target.value)}
+          >
+            <option value="">{DEFAULT_TEMPLATE.name} (standard)</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </select>
+          <span className="text-xs text-slate-500">Make more under Templates.</span>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-slate-600">
             Audience
           </span>
           <select
@@ -846,40 +984,51 @@ function CreateCreative({
           <span className="text-sm font-semibold text-slate-700">MCMC certified</span>
           <span className="text-xs text-slate-400">(mark if this creative already carries MCMC compliance)</span>
         </label>
+        {mcmcCertified ? (
+          <input
+            aria-label="MCMC certificate ID"
+            className="mt-2 w-72 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
+            placeholder={`Certificate ID, e.g. ${CERT_ID_PLACEHOLDER}`}
+            value={mcmcCertId}
+            onChange={(e) => setMcmcCertId(e.target.value)}
+          />
+        ) : null}
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-2 flex-1 min-w-0">
+      <div className="mt-3 space-y-4">
+        <div className="flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <input
+              key={fileInputKey}
               type="file"
-              accept={type === "video" ? "video/*,image/*" : "image/*"}
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:font-semibold file:text-slate-700"
+              aria-label="Media file (required)"
+              accept={type === "video" ? "video/*,.mkv,.avi" : "image/*"}
+              onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null);
+                setVideoEdit({});
+              }}
+              className="max-w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:font-semibold file:text-slate-700"
             />
-            {type === "video" && (
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">Duration (sec)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={3600}
-                  placeholder="e.g. 30"
-                  value={videoDurationSec}
-                  onChange={(e) => setVideoDurationSec(e.target.value)}
-                  className="w-24 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
-                />
-              </div>
-            )}
           </div>
           {file && (
             <p className="text-xs text-slate-400 truncate">
               {file.name} ({(file.size / 1024 / 1024).toFixed(1)} MB)
             </p>
           )}
+          {type === "video" && file ? <VideoEditor file={file} edit={videoEdit} onChange={setVideoEdit} /> : null}
+          {videoStep ? (
+            <div className="flex items-center gap-3" role="status">
+              <progress className="h-2 flex-1 accent-navy" value={videoStep.progress} max={1} />
+              <span className="text-sm font-semibold text-navy">{stepLabel(videoStep)}</span>
+              <button type="button" className="text-sm font-semibold text-rose-700 underline" onClick={() => cancelVideo.current?.abort()}>
+                Cancel
+              </button>
+            </div>
+          ) : null}
         </div>
         <button
           onClick={submit}
-          disabled={busy || !title}
+          disabled={busy || !canCreate}
+          title={file ? undefined : "Choose a media file first"}
           className="rounded-lg bg-navy px-5 py-2 font-bold text-white transition hover:brightness-110 disabled:opacity-50"
         >
           {busy ? "Saving…" : "Create draft"}
@@ -910,12 +1059,17 @@ function CreativeCard({
   onSchedule: (scheduledAt: string) => Promise<void>;
   onToggleBreaking: (isBreaking: boolean) => Promise<void>;
 }) {
-  const [certId, setCertId] = useState("MCMC/TG/2026/");
+  const [certId, setCertId] = useState("");
   const [busy, setBusy] = useState(false);
   const [igStatus, setIgStatus] = useState<"idle" | "posting" | "posted" | "failed">("idle");
   const [showScheduleForm, setShowScheduleForm] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
   const [scheduledLabel, setScheduledLabel] = useState<string | null>(null);
+
+  // Publishing or unpublishing clears the schedule on the server.
+  useEffect(() => {
+    setScheduledLabel(null);
+  }, [c.published]);
 
   // Resolve the target unit from the cached org tree; fall back to the raw id.
   const audience = (() => {
@@ -925,8 +1079,7 @@ function CreativeCard({
   })();
   const orgWide = !c.targetOrgUnitId;
 
-  // Derive a thumbnail URL from sourceUrl (prefer that, else null).
-  const thumbUrl = c.sourceUrl ?? null;
+  const thumbUrl = c.thumbnailUrl ?? c.sourceUrl ?? null;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md overflow-hidden">
@@ -934,7 +1087,7 @@ function CreativeCard({
         {/* Thumbnail column */}
         {thumbUrl ? (
           <div className="relative shrink-0 w-24 bg-slate-100">
-            {c.type === "video" ? (
+            {c.type === "video" && !c.thumbnailUrl ? (
               <div className="flex h-full w-full items-center justify-center bg-slate-200 text-2xl min-h-[80px]">
                 🎬
               </div>
@@ -947,12 +1100,12 @@ function CreativeCard({
               />
             )}
             {c.published && (
-              <span className="absolute top-1 left-1 rounded-full bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">
+              <span className="absolute top-1 left-1 rounded-full bg-green-600 px-1.5 py-0.5 text-xs font-bold text-white leading-none">
                 LIVE
               </span>
             )}
             {c.isBreaking && (
-              <span className="absolute bottom-1 left-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] font-bold text-white leading-none">
+              <span className="absolute bottom-1 left-1 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white leading-none">
                 🚨 BREAKING
               </span>
             )}
@@ -965,7 +1118,7 @@ function CreativeCard({
 
         {/* Content column */}
         <div className="flex-1 min-w-0 p-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="font-bold text-slate-900 truncate">{c.title}</div>
               <div className="flex items-center gap-2 text-sm capitalize text-slate-500 mt-0.5">
@@ -988,7 +1141,7 @@ function CreativeCard({
                 )}
               </div>
             </div>
-            <div className="flex flex-wrap justify-end gap-2 shrink-0">
+            <div className="flex flex-wrap gap-2">
               <Badge ok={c.published} okText="Published" noText="Draft" />
               <Badge ok={c.mcmcCertified} okText="MCMC ✓" noText="Uncertified" />
               <Badge ok={c.aiLabeled} okText="AI-labeled" noText="No AI label" />
@@ -997,7 +1150,7 @@ function CreativeCard({
           <div className="mt-2">
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
-                orgWide ? "bg-navy/10 text-navy" : "bg-saffron/15 text-saffron"
+                orgWide ? "bg-navy/10 text-navy" : "bg-saffron/15 text-[#8A5E00]"
               }`}
             >
               <span aria-hidden>{orgWide ? "🌐" : "🎯"}</span>
@@ -1010,21 +1163,23 @@ function CreativeCard({
                 {!c.mcmcCertified ? (
                   <>
                     <input
-                      className="rounded-md border border-slate-300 px-2 py-1 text-sm outline-none focus:border-saffron"
+                      className="rounded-lg border border-slate-300 px-2 py-1 text-sm outline-none focus:border-saffron"
+                      aria-label="MCMC certificate ID"
+                      placeholder={CERT_ID_PLACEHOLDER}
                       value={certId}
                       onChange={(e) => setCertId(e.target.value)}
                     />
                     <button
-                      disabled={busy}
+                      disabled={busy || !isValidCertId(certId)}
                       onClick={async () => {
                         setBusy(true);
                         try {
-                          await onCertify(certId);
+                          await onCertify(certId.trim());
                         } finally {
                           setBusy(false);
                         }
                       }}
-                      className="rounded-md bg-slate-200 px-3 py-1 text-sm font-semibold transition hover:bg-slate-300 disabled:opacity-50"
+                      className="rounded-lg bg-slate-200 px-3 py-1 text-sm font-semibold transition hover:bg-slate-300 disabled:opacity-50"
                     >
                       Certify (MCMC)
                     </button>
@@ -1040,7 +1195,7 @@ function CreativeCard({
                       setBusy(false);
                     }
                   }}
-                  className="rounded-md bg-green-600 px-3 py-1 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+                  className="rounded-lg bg-green-600 px-3 py-1 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
                 >
                   {busy ? "Publishing…" : "Publish"}
                 </button>
@@ -1052,7 +1207,7 @@ function CreativeCard({
                   <button
                     disabled={busy}
                     onClick={() => setShowScheduleForm((v) => !v)}
-                    className="rounded-md bg-indigo-50 px-3 py-1 text-sm font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                    className="rounded-lg bg-indigo-50 px-3 py-1 text-sm font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
                   >
                     🗓 Schedule
                   </button>
@@ -1063,7 +1218,7 @@ function CreativeCard({
                       type="datetime-local"
                       value={scheduledAt}
                       onChange={(e) => setScheduledAt(e.target.value)}
-                      className="rounded-md border border-indigo-300 px-2 py-1 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+                      className="rounded-lg border border-indigo-300 px-2 py-1 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
                     />
                     <button
                       disabled={busy || !scheduledAt}
@@ -1082,17 +1237,19 @@ function CreativeCard({
                             }),
                           );
                           setShowScheduleForm(false);
+                        } catch {
+                          // The parent already showed the reason.
                         } finally {
                           setBusy(false);
                         }
                       }}
-                      className="rounded-md bg-indigo-600 px-3 py-1 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+                      className="rounded-lg bg-indigo-600 px-3 py-1 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
                     >
                       Confirm
                     </button>
                     <button
                       onClick={() => setShowScheduleForm(false)}
-                      className="rounded-md bg-white px-3 py-1 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
+                      className="rounded-lg bg-white px-3 py-1 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                     >
                       Cancel
                     </button>
@@ -1110,7 +1267,7 @@ function CreativeCard({
                     setBusy(false);
                   }
                 }}
-                className="rounded-md bg-amber-100 px-3 py-1 text-sm font-bold text-amber-700 transition hover:bg-amber-200 disabled:opacity-50"
+                className="rounded-lg bg-amber-100 px-3 py-1 text-sm font-bold text-amber-700 transition hover:bg-amber-200 disabled:opacity-50"
               >
                 {busy ? "Unpublishing…" : "Unpublish"}
               </button>
@@ -1118,6 +1275,7 @@ function CreativeCard({
             <button
               disabled={igStatus === "posting" || igStatus === "posted"}
               onClick={async () => {
+                if (!confirm(`Post "${c.title}" to your Instagram account?`)) return;
                 setIgStatus("posting");
                 try {
                   await onPostInstagram();
@@ -1126,7 +1284,7 @@ function CreativeCard({
                   setIgStatus("failed");
                 }
               }}
-              className={`rounded-md px-3 py-1 text-sm font-bold transition disabled:opacity-50 ${
+              className={`rounded-lg px-3 py-1 text-sm font-bold transition disabled:opacity-50 ${
                 igStatus === "posted"
                   ? "bg-green-100 text-green-700"
                   : igStatus === "failed"
@@ -1152,7 +1310,7 @@ function CreativeCard({
                   setBusy(false);
                 }
               }}
-              className={`rounded-md px-3 py-1 text-sm font-bold transition disabled:opacity-50 ${
+              className={`rounded-lg px-3 py-1 text-sm font-bold transition disabled:opacity-50 ${
                 c.isBreaking
                   ? "bg-red-600 text-white hover:bg-red-700"
                   : "bg-red-50 text-red-600 hover:bg-red-100"
@@ -1170,7 +1328,7 @@ function CreativeCard({
                   setBusy(false);
                 }
               }}
-              className="ml-auto rounded-md bg-rose-50 px-3 py-1 text-sm font-bold text-rose-600 transition hover:bg-rose-100 disabled:opacity-50"
+              className="ml-auto rounded-lg bg-rose-50 px-3 py-1 text-sm font-bold text-rose-600 transition hover:bg-rose-100 disabled:opacity-50"
             >
               Delete
             </button>
@@ -1216,6 +1374,12 @@ const PROMOTE_ROLES: Role[] = [
   "district_leader",
 ];
 
+/** Roles that fit where this person is placed; anything else needs a new unit (Edit). */
+const promoteOptions = (u: AdminUserRow): Role[] =>
+  u.role === "state_admin" || u.role === "hq_admin"
+    ? []
+    : PROMOTE_ROLES.filter((r) => r !== u.role && roleFitsUnit(r, u.orgUnitType));
+
 /** Badge colour for each leader role pill. */
 const ROLE_BADGE_CLASS: Record<string, string> = {
   booth_leader: "bg-amber-100 text-amber-700",
@@ -1231,11 +1395,14 @@ function OrganizationSection() {
   const { toast } = useToast();
   const [tree, setTree] = useState<OrgUnitNode[] | null>(null);
   const [manageable, setManageable] = useState<OrgUnitNode[] | null>(null);
+  const [treeError, setTreeError] = useState<string>();
 
   const loadTree = useCallback(async () => {
+    setTreeError(undefined);
     try {
       setTree(await api<OrgUnitNode[]>("/org/tree"));
     } catch (e) {
+      setTreeError((e as Error).message);
       setTree([]);
       toast((e as Error).message, "error");
     }
@@ -1255,9 +1422,14 @@ function OrganizationSection() {
     void loadManageable();
   }, [loadTree, loadManageable]);
 
+  const loadMembers = useCallback(
+    (unitId: string) => api<OrgMemberRow[]>(`/org/units/${unitId}/members?subtree=true`),
+    [api],
+  );
+
   return (
     <div className="space-y-8">
-      <HierarchyTree tree={tree} />
+      {treeError ? <LoadError message={treeError} onRetry={loadTree} /> : <HierarchyTree tree={tree} />}
 
       <BulkImport />
 
@@ -1282,9 +1454,7 @@ function OrganizationSection() {
           onboard={(body) =>
             api<OnboardResult>("/org/members", { method: "POST", body: JSON.stringify(body) })
           }
-          loadMembers={(unitId) =>
-            api<OrgMemberRow[]>(`/org/units/${unitId}/members?subtree=true`)
-          }
+          loadMembers={loadMembers}
           onOnboarded={async (res) => {
             await Promise.all([loadTree(), loadManageable()]);
             if (res.recruiterPointsAwarded > 0) {
@@ -1320,7 +1490,7 @@ function HierarchyTree({ tree }: { tree: OrgUnitNode[] | null }) {
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {tree!.map((u) => {
+          {orderTree(tree!).map(({ unit: u }) => {
             const depth = Math.max(0, ORG_LEVELS.indexOf(u.type));
             return (
               <div
@@ -1331,7 +1501,7 @@ function HierarchyTree({ tree }: { tree: OrgUnitNode[] | null }) {
                 <div className="flex min-w-0 items-center gap-2">
                   {depth > 0 ? <span className="text-slate-300">↳</span> : null}
                   <span className="truncate font-bold text-slate-900">{u.name}</span>
-                  <span className="rounded-full bg-saffron/15 px-2 py-0.5 text-xs font-bold text-saffron">
+                  <span className="rounded-full bg-saffron/15 px-2 py-0.5 text-xs font-bold text-[#8A5E00]">
                     {ORG_TYPE_LABEL[u.type]}
                   </span>
                 </div>
@@ -1390,7 +1560,7 @@ function CreateUnit({
       <h2 className="mb-4 text-xl font-bold text-slate-900">Create unit</h2>
       <div className="space-y-3">
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          <span className="text-xs font-semibold text-slate-400">
             Parent unit
           </span>
           <select
@@ -1422,7 +1592,7 @@ function CreateUnit({
         ) : null}
 
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Name</span>
+          <span className="text-xs font-semibold text-slate-400">Name</span>
           <input
             className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
             placeholder={childType ? `New ${ORG_TYPE_LABEL[childType]} name` : "Unit name"}
@@ -1468,6 +1638,7 @@ function OnboardMember({
   const [designation, setDesignation] = useState("");
   const [busy, setBusy] = useState(false);
   const [roster, setRoster] = useState<OrgMemberRow[] | null>(null);
+  const [rosterError, setRosterError] = useState<string>();
 
   const loading = manageable === null;
   const unit = (manageable ?? []).find((u) => u.id === orgUnitId) ?? null;
@@ -1493,17 +1664,18 @@ function OnboardMember({
         return;
       }
       setRoster(null);
+      setRosterError(undefined);
       try {
         setRoster(await loadMembers(unitId));
       } catch (e) {
+        setRosterError((e as Error).message);
         setRoster([]);
-        onError((e as Error).message);
       }
     },
-    [loadMembers, onError],
+    [loadMembers],
   );
 
-  // Load the roster whenever a unit is selected.
+  // Load the roster whenever a unit is selected. (onError is not a dependency above on purpose.)
   useEffect(() => {
     void refreshRoster(orgUnitId);
   }, [orgUnitId, refreshRoster]);
@@ -1538,7 +1710,7 @@ function OnboardMember({
       <h2 className="mb-4 text-xl font-bold text-slate-900">Onboard member</h2>
       <div className="space-y-3">
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Unit</span>
+          <span className="text-xs font-semibold text-slate-400">Unit</span>
           <select
             className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30 disabled:opacity-60"
             value={orgUnitId}
@@ -1571,7 +1743,7 @@ function OnboardMember({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <span className="text-xs font-semibold text-slate-400">
               Role
             </span>
             <select
@@ -1599,7 +1771,7 @@ function OnboardMember({
         <button
           onClick={submit}
           disabled={!canSubmit}
-          className="rounded-lg bg-saffron px-5 py-2 font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+          className="rounded-lg bg-saffron px-5 py-2 font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
         >
           {busy ? "Onboarding…" : "Onboard member"}
         </button>
@@ -1612,7 +1784,9 @@ function OnboardMember({
             title={`Roster${unit ? ` — ${unit.name}` : ""}`}
             count={roster === null ? undefined : roster.length}
           />
-          {roster === null ? (
+          {rosterError ? (
+            <LoadError message={rosterError} onRetry={() => void refreshRoster(orgUnitId)} />
+          ) : roster === null ? (
             <div className="space-y-3">
               {[0, 1].map((i) => (
                 <SkeletonRow key={i} />
@@ -1642,7 +1816,7 @@ function OnboardMember({
                     </div>
                   </div>
                   <div className="text-right text-xs">
-                    <div className="font-extrabold text-navy">
+                    <div className="font-bold text-navy">
                       {m.weeklyLeaguePoints.toLocaleString()}{" "}
                       <span className="font-semibold text-slate-400">wk</span>
                     </div>
@@ -1693,15 +1867,24 @@ function GrievancesSection() {
   const { toast } = useToast();
   const [rows, setRows] = useState<AdminGrievanceRow[] | null>(null);
   const [filter, setFilter] = useState<GrievanceStatus | "all">("all");
+  const [loadError, setLoadError] = useState<string>();
+  const seq = useRef(0);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
 
   const load = useCallback(
     async (status: GrievanceStatus | "all") => {
+      const mySeq = ++seq.current;
       setRows(null);
+      setLoadError(undefined);
       try {
         const qs = status === "all" ? "" : `?status=${status}`;
-        setRows(await api<AdminGrievanceRow[]>(`/admin/grievances${qs}`));
+        const res = await api<AdminGrievanceRow[]>(`/admin/grievances${qs}`);
+        if (seq.current === mySeq) setRows(res);
       } catch (e) {
+        if (seq.current !== mySeq) return;
         setRows([]);
+        setLoadError((e as Error).message);
         toast((e as Error).message, "error");
       }
     },
@@ -1714,7 +1897,6 @@ function GrievancesSection() {
 
   async function changeStatus(row: AdminGrievanceRow, next: GrievanceStatus) {
     if (next === row.status) return;
-    const prev = rows;
     // Optimistic update.
     setRows((cur) =>
       cur ? cur.map((r) => (r.id === row.id ? { ...r, status: next } : r)) : cur,
@@ -1725,9 +1907,10 @@ function GrievancesSection() {
         body: JSON.stringify({ status: next }),
       });
       toast(`"${row.title}" → ${STATUS_LABEL[next]}.`, "success");
-      await load(filter); // reload on success
+      await load(filterRef.current); // reload on success
     } catch (e) {
-      setRows(prev); // rollback
+      // Roll back just this row: the list may have been re-filtered meanwhile.
+      setRows((cur) => (cur ? cur.map((r) => (r.id === row.id ? row : r)) : cur));
       toast(`Update failed: ${(e as Error).message}`, "error");
     }
   }
@@ -1753,7 +1936,9 @@ function GrievancesSection() {
       <SectionHeader title="Grievance inbox" count={loading ? undefined : count} />
 
       <div className="space-y-3">
-        {loading ? (
+        {loadError ? (
+          <LoadError message={loadError} onRetry={() => void load(filter)} />
+        ) : loading ? (
           [0, 1, 2].map((i) => <SkeletonRow key={i} />)
         ) : count === 0 ? (
           <EmptyState
@@ -1801,13 +1986,13 @@ function GrievancesSection() {
                   </div>
                 </div>
                 <label className="flex shrink-0 flex-col gap-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <span className="text-xs font-semibold text-slate-400">
                     Set status
                   </span>
                   <select
                     value={g.status}
                     onChange={(e) => changeStatus(g, e.target.value as GrievanceStatus)}
-                    className="rounded-md border border-slate-300 px-2 py-1.5 text-sm font-semibold outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
+                    className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm font-semibold outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
                   >
                     {GRIEVANCE_STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -1850,11 +2035,14 @@ function EventsSection() {
   const [events, setEvents] = useState<EventItem[] | null>(null);
   const [units, setUnits] = useState<OrgUnitNode[]>([]);
   const [editing, setEditing] = useState<EventItem | null>(null);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setEvents(await api<EventItem[]>("/events"));
     } catch (e) {
+      setLoadError((e as Error).message);
       setEvents([]);
       toast((e as Error).message, "error");
     }
@@ -1862,8 +2050,10 @@ function EventsSection() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    api<OrgUnitNode[]>("/org/tree").then(setUnits).catch(() => {});
-  }, [api]);
+    api<OrgUnitNode[]>("/org/tree")
+      .then(setUnits)
+      .catch((e: Error) => toast(`Org tree failed to load: ${e.message}`, "error"));
+  }, [api, toast]);
 
   async function handleDelete(id: string) {
     if (!confirm("Delete this event? This cannot be undone.")) return;
@@ -1901,7 +2091,9 @@ function EventsSection() {
       <section>
         <SectionHeader title="Events" count={loading ? undefined : count} />
         <div className="space-y-3">
-          {loading ? (
+          {loadError ? (
+            <LoadError message={loadError} onRetry={load} />
+          ) : loading ? (
             [0, 1, 2].map((i) => <SkeletonRow key={i} />)
           ) : count === 0 ? (
             <EmptyState glyph="📅" title="No events yet" message="Create your first event above." />
@@ -1979,7 +2171,7 @@ function EventCard({
             title="Workers enter this token to check in"
             className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-left transition hover:border-saffron"
           >
-            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Check-in token</div>
+            <div className="text-xs font-bold text-slate-400">Check-in token</div>
             <div className="font-mono text-sm font-bold text-navy">{ev.qrToken}</div>
           </button>
           <div className="flex gap-2">
@@ -2039,9 +2231,10 @@ function EditEventModal({
       await onSave({
         title: title.trim(),
         startsAt: d.toISOString(),
-        location: location.trim() || undefined,
-        description: description.trim() || undefined,
-        orgUnitId: orgUnitId || undefined,
+        // null clears the field; omitting it would leave the old value.
+        location: location.trim() || null,
+        description: description.trim() || null,
+        orgUnitId: orgUnitId || null,
       });
     } catch (e) {
       setErr((e as Error).message);
@@ -2053,10 +2246,10 @@ function EditEventModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
-        <h2 className="mb-4 text-xl font-extrabold text-slate-900">Edit event</h2>
+        <h2 className="mb-4 text-xl font-bold text-slate-900">Edit event</h2>
         <div className="space-y-3">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Title *</span>
+            <span className="text-xs font-semibold text-slate-400">Title *</span>
             <input
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={title}
@@ -2064,7 +2257,7 @@ function EditEventModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Date &amp; time *</span>
+            <span className="text-xs font-semibold text-slate-400">Date &amp; time *</span>
             <input
               type="datetime-local"
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
@@ -2073,7 +2266,7 @@ function EditEventModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Location</span>
+            <span className="text-xs font-semibold text-slate-400">Location</span>
             <input
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               placeholder="Optional"
@@ -2082,7 +2275,7 @@ function EditEventModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Description</span>
+            <span className="text-xs font-semibold text-slate-400">Description</span>
             <textarea
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               rows={3}
@@ -2092,7 +2285,7 @@ function EditEventModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Target org unit</span>
+            <span className="text-xs font-semibold text-slate-400">Target org unit</span>
             <select
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={orgUnitId}
@@ -2215,7 +2408,7 @@ function CreateEvent({
           onChange={(e) => setDescription(e.target.value)}
         />
         <label className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Target org unit (all if blank)</span>
+          <span className="text-xs font-semibold text-slate-400">Target org unit (all if blank)</span>
           <select
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
             value={orgUnitId}
@@ -2286,10 +2479,20 @@ function BroadcastSection() {
   const loadOrg = useCallback(async () => {
     try {
       setOrg(await api<OrgUnitNode[]>("/org/tree"));
-    } catch {
+    } catch (e) {
       setOrg([]);
+      toast(`Org tree failed to load: ${(e as Error).message}`, "error");
     }
-  }, [api]);
+  }, [api, toast]);
+
+  // Stable loaders: the cards refetch whenever these change identity.
+  const listAnnouncements = useCallback(() => api<Announcement[]>("/announcements"), [api]);
+  const loadPerformance = useCallback(
+    () => api<ContentPerformanceRow[]>("/admin/content-performance"),
+    [api],
+  );
+  const loadAmplifiers = useCallback(() => api<TopAmplifier[]>("/admin/top-amplifiers"), [api]);
+  const listScheduled = useCallback(() => api<ScheduledCreative[]>("/admin/scheduled"), [api]);
 
   useEffect(() => {
     void loadOrg();
@@ -2313,19 +2516,18 @@ function BroadcastSection() {
         create={(body) =>
           api<Announcement>("/announcements", { method: "POST", body: JSON.stringify(body) })
         }
-        list={() => api<Announcement[]>("/announcements")}
+        list={listAnnouncements}
         onError={(m) => toast(m, "error")}
         onSent={() => toast("Announcement sent.", "success")}
       />
 
       <div className="grid gap-8 lg:grid-cols-3">
         <ContentPerformanceCard
-          loadPerformance={() => api<ContentPerformanceRow[]>("/admin/content-performance")}
-          loadAmplifiers={() => api<TopAmplifier[]>("/admin/top-amplifiers")}
-          onError={(m) => toast(m, "error")}
+          loadPerformance={loadPerformance}
+          loadAmplifiers={loadAmplifiers}
         />
         <SchedulingCard
-          list={() => api<ScheduledCreative[]>("/admin/scheduled")}
+          list={listScheduled}
           cancel={(id) => api(`/creatives/${id}/schedule`, { method: "DELETE" })}
           onError={(m) => toast(m, "error")}
           onCancelled={(title) => toast(`Cancelled schedule for "${title}".`, "success")}
@@ -2357,17 +2559,19 @@ function AnnouncementsCard({
   const [targetOrgUnitId, setTargetOrgUnitId] = useState("");
   const [busy, setBusy] = useState(false);
   const [items, setItems] = useState<Announcement[] | null>(null);
+  const [loadError, setLoadError] = useState<string>();
 
   const orgLoading = org === null;
 
   const refresh = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setItems(await list());
     } catch (e) {
       setItems([]);
-      onError((e as Error).message);
+      setLoadError((e as Error).message);
     }
-  }, [list, onError]);
+  }, [list]);
 
   useEffect(() => {
     void refresh();
@@ -2417,7 +2621,7 @@ function AnnouncementsCard({
           onChange={(e) => setBody(e.target.value)}
         />
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          <span className="text-xs font-semibold text-slate-400">
             Audience
           </span>
           <select
@@ -2446,7 +2650,7 @@ function AnnouncementsCard({
         <button
           onClick={submit}
           disabled={!canSubmit}
-          className="rounded-lg bg-saffron px-5 py-2 font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+          className="rounded-lg bg-saffron px-5 py-2 font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
         >
           {busy ? "Sending…" : "Send announcement"}
         </button>
@@ -2455,7 +2659,9 @@ function AnnouncementsCard({
       {/* Recent announcements */}
       <div className="mt-6 border-t border-slate-100 pt-5">
         <SectionHeader title="Recent announcements" count={loading ? undefined : count} />
-        {loading ? (
+        {loadError ? (
+          <LoadError message={loadError} onRetry={refresh} />
+        ) : loading ? (
           <div className="space-y-3">
             {[0, 1].map((i) => (
               <SkeletonRow key={i} />
@@ -2480,7 +2686,7 @@ function AnnouncementsCard({
                   <div className="mt-2">
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
-                        orgWide ? "bg-navy/10 text-navy" : "bg-saffron/15 text-saffron"
+                        orgWide ? "bg-navy/10 text-navy" : "bg-saffron/15 text-[#8A5E00]"
                       }`}
                     >
                       <span aria-hidden>{orgWide ? "🌐" : "🎯"}</span>
@@ -2501,25 +2707,30 @@ function AnnouncementsCard({
 function ContentPerformanceCard({
   loadPerformance,
   loadAmplifiers,
-  onError,
 }: {
   loadPerformance: () => Promise<ContentPerformanceRow[]>;
   loadAmplifiers: () => Promise<TopAmplifier[]>;
-  onError: (m: string) => void;
 }) {
+  const [perfError, setPerfError] = useState<string>();
+  const [ampsError, setAmpsError] = useState<string>();
   const [rows, setRows] = useState<ContentPerformanceRow[] | null>(null);
   const [amplifiers, setAmplifiers] = useState<TopAmplifier[] | null>(null);
 
   const load = useCallback(async () => {
+    setPerfError(undefined);
+    setAmpsError(undefined);
     const [perf, amps] = await Promise.allSettled([loadPerformance(), loadAmplifiers()]);
     if (perf.status === "fulfilled") setRows(perf.value);
     else {
       setRows([]);
-      onError((perf.reason as Error).message);
+      setPerfError((perf.reason as Error).message);
     }
     if (amps.status === "fulfilled") setAmplifiers(amps.value);
-    else setAmplifiers([]);
-  }, [loadPerformance, loadAmplifiers, onError]);
+    else {
+      setAmplifiers([]);
+      setAmpsError((amps.reason as Error).message);
+    }
+  }, [loadPerformance, loadAmplifiers]);
 
   useEffect(() => {
     void load();
@@ -2533,7 +2744,9 @@ function ContentPerformanceCard({
   return (
     <section className="lg:col-span-2">
       <SectionHeader title="Content performance" count={rowsLoading ? undefined : rowCount} />
-      {rowsLoading ? (
+      {perfError ? (
+        <LoadError message={perfError} onRetry={load} />
+      ) : rowsLoading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <SkeletonRow key={i} />
@@ -2545,7 +2758,7 @@ function ContentPerformanceCard({
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+              <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs font-bold text-slate-400">
                 <th className="px-4 py-3">Title</th>
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3 text-right">Shares</th>
@@ -2561,7 +2774,7 @@ function ContentPerformanceCard({
                   <td className="px-4 py-3 text-right font-semibold text-slate-700">
                     {r.shares.toLocaleString()}
                   </td>
-                  <td className="px-4 py-3 text-right font-extrabold text-navy">
+                  <td className="px-4 py-3 text-right font-bold text-navy">
                     {r.reach.toLocaleString()}
                   </td>
                   <td className="px-4 py-3 text-right font-semibold text-slate-700">
@@ -2577,7 +2790,9 @@ function ContentPerformanceCard({
       {/* Top amplifiers mini-list */}
       <div className="mt-6">
         <SectionHeader title="Top amplifiers" count={ampsLoading ? undefined : ampCount} />
-        {ampsLoading ? (
+        {ampsError ? (
+          <LoadError message={ampsError} onRetry={load} />
+        ) : ampsLoading ? (
           <div className="space-y-3">
             {[0, 1].map((i) => (
               <SkeletonRow key={i} />
@@ -2594,9 +2809,9 @@ function ContentPerformanceCard({
               >
                 <div className="flex items-center gap-3">
                   <span
-                    className={`grid h-7 w-7 place-items-center rounded-full text-xs font-extrabold ${
+                    className={`grid h-7 w-7 place-items-center rounded-full text-xs font-bold ${
                       i === 0
-                        ? "bg-saffron text-white"
+                        ? "bg-saffron text-navydark"
                         : i === 1
                           ? "bg-slate-300 text-slate-700"
                           : i === 2
@@ -2608,13 +2823,13 @@ function ContentPerformanceCard({
                   </span>
                   <div className="min-w-0">
                     <div className="truncate font-bold text-slate-900">{a.name}</div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    <div className="text-xs font-semibold text-slate-400">
                       {TIER_LABEL[a.tier] ?? a.tier}
                     </div>
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="font-extrabold text-navy">{a.reach.toLocaleString()}</div>
+                  <div className="font-bold text-navy">{a.reach.toLocaleString()}</div>
                   <div className="text-xs text-slate-400">reach</div>
                 </div>
               </div>
@@ -2640,15 +2855,17 @@ function SchedulingCard({
 }) {
   const [items, setItems] = useState<ScheduledCreative[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string>();
 
   const refresh = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setItems(await list());
     } catch (e) {
       setItems([]);
-      onError((e as Error).message);
+      setLoadError((e as Error).message);
     }
-  }, [list, onError]);
+  }, [list]);
 
   useEffect(() => {
     void refresh();
@@ -2673,7 +2890,9 @@ function SchedulingCard({
   return (
     <section>
       <SectionHeader title="Scheduled" count={loading ? undefined : count} />
-      {loading ? (
+      {loadError ? (
+        <LoadError message={loadError} onRetry={refresh} />
+      ) : loading ? (
         <div className="space-y-3">
           {[0, 1].map((i) => (
             <SkeletonRow key={i} />
@@ -2699,7 +2918,7 @@ function SchedulingCard({
                 <button
                   onClick={() => onCancel(s)}
                   disabled={busyId === s.id}
-                  className="rounded-md bg-rose-100 px-3 py-1 text-sm font-bold text-rose-700 transition hover:bg-rose-200 disabled:opacity-50"
+                  className="rounded-lg bg-rose-100 px-3 py-1 text-sm font-bold text-rose-700 transition hover:bg-rose-200 disabled:opacity-50"
                 >
                   {busyId === s.id ? "Cancelling…" : "Cancel"}
                 </button>
@@ -2716,8 +2935,11 @@ function SchedulingCard({
 /* People — full user management (list, role change, unit reassign)   */
 /* ================================================================== */
 
+/** GET /admin/users returns at most this many rows. */
+const USER_LIST_CAP = 200;
+
 function PeopleSection() {
-  const { api } = useAdmin();
+  const { api, user: actor } = useAdmin();
   const { toast } = useToast();
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
   const [search, setSearch] = useState("");
@@ -2725,15 +2947,22 @@ function PeopleSection() {
   const [units, setUnits] = useState<OrgUnitNode[]>([]);
   const [editing, setEditing] = useState<AdminUserRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string>();
+  const seq = useRef(0);
 
   const load = useCallback(async () => {
+    const mySeq = ++seq.current;
+    setLoadError(undefined);
     try {
       const qs = new URLSearchParams();
       if (search.trim()) qs.set("search", search.trim());
       if (roleFilter !== "all") qs.set("role", roleFilter);
-      setUsers(await api<AdminUserRow[]>(`/admin/users?${qs}`));
+      const res = await api<AdminUserRow[]>(`/admin/users?${qs}`);
+      if (seq.current === mySeq) setUsers(res);
     } catch (e) {
+      if (seq.current !== mySeq) return;
       setUsers([]);
+      setLoadError((e as Error).message);
       toast((e as Error).message, "error");
     }
   }, [api, toast, search, roleFilter]);
@@ -2743,12 +2972,18 @@ function PeopleSection() {
   useEffect(() => {
     api<OrgUnitNode[]>("/admin/org-units").then(setUnits).catch(() => {
       // fall back to /org/tree if the admin endpoint is unavailable
-      api<OrgUnitNode[]>("/org/tree").then(setUnits).catch(() => {});
+      api<OrgUnitNode[]>("/org/tree")
+        .then(setUnits)
+        .catch((e: Error) => toast(`Org tree failed to load: ${e.message}`, "error"));
     });
-  }, [api]);
+  }, [api, toast]);
 
   async function saveEdit(dto: { role?: Role; orgUnitId?: string; name?: string; designation?: string | null }) {
     if (!editing) return;
+    if (Object.keys(dto).length === 0) {
+      setEditing(null);
+      return;
+    }
     try {
       const updated = await api<AdminUserRow>(`/admin/users/${editing.id}`, {
         method: "PATCH",
@@ -2820,11 +3055,17 @@ function PeopleSection() {
       </div>
 
       <SectionHeader title="All members" count={loading ? undefined : (users?.length ?? 0)} />
+      {(users?.length ?? 0) >= USER_LIST_CAP ? (
+        <p className="text-sm font-semibold text-amber-600">
+          Showing the first {USER_LIST_CAP}. Search or filter by role to find others.
+        </p>
+      ) : null}
 
       {/* Edit modal */}
       {editing ? (
         <EditUserModal
           user={editing}
+          actorRole={actor?.role ?? "worker"}
           units={units}
           onSave={saveEdit}
           onClose={() => setEditing(null)}
@@ -2832,7 +3073,9 @@ function PeopleSection() {
       ) : null}
 
       <div className="space-y-2">
-        {loading ? (
+        {loadError ? (
+          <LoadError message={loadError} onRetry={load} />
+        ) : loading ? (
           [0, 1, 2, 3].map((i) => <SkeletonRow key={i} />)
         ) : (users?.length ?? 0) === 0 ? (
           <EmptyState glyph="👥" title="No members found" message="Try a different search or filter." />
@@ -2843,7 +3086,7 @@ function PeopleSection() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <div className={`h-8 w-8 shrink-0 rounded-full text-sm font-extrabold text-white flex items-center justify-center ${u.isLeader ? "bg-saffron" : "bg-navy/60"}`}>
+                <div className={`h-8 w-8 shrink-0 rounded-full text-sm font-bold text-white flex items-center justify-center ${u.isLeader ? "bg-saffron" : "bg-navy/60"}`}>
                   {u.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
@@ -2868,12 +3111,12 @@ function PeopleSection() {
               </div>
               <div className="flex items-center gap-2 flex-wrap justify-end">
                 <div className="text-right text-xs hidden sm:block">
-                  <div className="font-extrabold text-navy">{u.weeklyLeaguePoints.toLocaleString()} <span className="font-normal text-slate-400">wk</span></div>
+                  <div className="font-bold text-navy">{u.weeklyLeaguePoints.toLocaleString()} <span className="font-normal text-slate-400">wk</span></div>
                   <div className="text-slate-400">{u.lifetimeReputation.toLocaleString()} lifetime</div>
                 </div>
 
                 {/* Quick promote dropdown — only shown for non-admin roles */}
-                {u.role !== "state_admin" && u.role !== "hq_admin" ? (
+                {promoteOptions(u).length > 0 ? (
                   <div className="relative group">
                     <button
                       disabled={busyId === u.id}
@@ -2882,7 +3125,7 @@ function PeopleSection() {
                       {busyId === u.id ? "…" : "↑ Promote"}
                     </button>
                     <div className="absolute right-0 top-full z-20 mt-1 hidden w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-xl group-focus-within:block group-hover:block">
-                      {PROMOTE_ROLES.filter((r) => r !== u.role).map((r) => (
+                      {promoteOptions(u).map((r) => (
                         <button
                           key={r}
                           onClick={() => quickSetRole(u, r)}
@@ -2924,11 +3167,13 @@ function PeopleSection() {
 
 function EditUserModal({
   user,
+  actorRole,
   units,
   onSave,
   onClose,
 }: {
   user: AdminUserRow;
+  actorRole: Role;
   units: OrgUnitNode[];
   onSave: (dto: { role?: Role; orgUnitId?: string; name?: string; designation?: string | null }) => Promise<void>;
   onClose: () => void;
@@ -2939,16 +3184,23 @@ function EditUserModal({
   const [designation, setDesignation] = useState(user.designation ?? "");
   const [busy, setBusy] = useState(false);
 
-  const ROLE_OPTS: Role[] = ["worker", "booth_leader", "mandal_leader", "constituency_leader", "district_leader", "state_admin", "hq_admin"];
+  const assignable: Role[] =
+    actorRole === "hq_admin" ? [...assignableRoles(actorRole), "hq_admin"] : assignableRoles(actorRole);
+  // A role the actor may not assign cannot be changed by them either.
+  const canChangeRole = assignable.includes(user.role) || actorRole === "hq_admin";
+  const roleOptions: Role[] = canChangeRole ? assignable : [user.role];
 
   async function submit() {
     setBusy(true);
     try {
+      // Send only what changed: re-sending a leader's role pushes a new "appointed" notice.
+      const nextName = name.trim();
+      const nextDesignation = designation.trim();
       await onSave({
-        name: name.trim() || undefined,
-        role,
-        orgUnitId: orgUnitId || undefined,
-        designation: designation.trim() || null,
+        ...(nextName && nextName !== user.name ? { name: nextName } : {}),
+        ...(role !== user.role ? { role } : {}),
+        ...(orgUnitId && orgUnitId !== user.orgUnitId ? { orgUnitId } : {}),
+        ...(nextDesignation !== (user.designation ?? "") ? { designation: nextDesignation || null } : {}),
       });
     } finally {
       setBusy(false);
@@ -2958,10 +3210,10 @@ function EditUserModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-        <h2 className="mb-4 text-xl font-extrabold text-slate-900">Edit {user.name}</h2>
+        <h2 className="mb-4 text-xl font-bold text-slate-900">Edit {user.name}</h2>
         <div className="space-y-3">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Name</span>
+            <span className="text-xs font-semibold text-slate-400">Name</span>
             <input
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={name}
@@ -2969,22 +3221,23 @@ function EditUserModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Role</span>
+            <span className="text-xs font-semibold text-slate-400">Role</span>
             <select
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={role}
               onChange={(e) => setRole(e.target.value as Role)}
+              disabled={!canChangeRole}
             >
-              {ROLE_OPTS.map((r) => (
+              {roleOptions.map((r) => (
                 <option key={r} value={r}>{ROLE_LABEL[r]}</option>
               ))}
             </select>
-            {["booth_leader", "mandal_leader", "constituency_leader", "district_leader"].includes(role) && (
+            {role !== user.role && ["booth_leader", "mandal_leader", "constituency_leader", "district_leader"].includes(role) && (
               <p className="text-xs text-amber-600">This role will make the user a leader — a push notification will be sent on save.</p>
             )}
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Org Unit (Constituency / Booth)</span>
+            <span className="text-xs font-semibold text-slate-400">Org Unit (Constituency / Booth)</span>
             <select
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={orgUnitId}
@@ -2998,7 +3251,7 @@ function EditUserModal({
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Designation (optional)</span>
+            <span className="text-xs font-semibold text-slate-400">Designation (optional)</span>
             <input
               className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               placeholder="e.g. Ward Secretary"
@@ -3045,11 +3298,14 @@ function NewsSection() {
   const [sourceUrl, setSourceUrl] = useState("");
   const [orgUnitId, setOrgUnitId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setItems(await api<NewsItem[]>("/admin/news"));
     } catch (e) {
+      setLoadError((e as Error).message);
       setItems([]);
       toast((e as Error).message, "error");
     }
@@ -3058,8 +3314,10 @@ function NewsSection() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    api<OrgUnitNode[]>("/org/tree").then(setUnits).catch(() => {});
-  }, [api]);
+    api<OrgUnitNode[]>("/org/tree")
+      .then(setUnits)
+      .catch((e: Error) => toast(`Org tree failed to load: ${e.message}`, "error"));
+  }, [api, toast]);
 
   async function publish() {
     if (!title.trim() || !body.trim()) return;
@@ -3121,7 +3379,7 @@ function NewsSection() {
             />
           </div>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Target (all if blank)</span>
+            <span className="text-xs font-semibold text-slate-400">Target (all if blank)</span>
             <select
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/30"
               value={orgUnitId}
@@ -3138,7 +3396,7 @@ function NewsSection() {
           <button
             onClick={publish}
             disabled={busy || !title.trim() || !body.trim()}
-            className="rounded-lg bg-saffron px-5 py-2 font-bold text-white transition hover:brightness-105 disabled:opacity-50"
+            className="rounded-lg bg-saffron px-5 py-2 font-bold text-navydark transition hover:brightness-105 disabled:opacity-50"
           >
             {busy ? "Publishing…" : "Publish"}
           </button>
@@ -3149,7 +3407,12 @@ function NewsSection() {
       <section>
         <SectionHeader title="Published news" count={loading ? undefined : (items?.length ?? 0)} />
         <div className="space-y-3">
-          {loading ? (
+          {(items?.length ?? 0) >= 100 ? (
+            <p className="text-sm font-semibold text-amber-600">Showing the first 100 (newest).</p>
+          ) : null}
+          {loadError ? (
+            <LoadError message={loadError} onRetry={load} />
+          ) : loading ? (
             [0, 1].map((i) => <SkeletonRow key={i} />)
           ) : (items?.length ?? 0) === 0 ? (
             <EmptyState glyph="📰" title="No news yet" message="Publish the first news item above." />
@@ -3171,7 +3434,7 @@ function NewsSection() {
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-500">All workers</span>
                       )}
                       {item.sourceUrl ? (
-                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-saffron hover:underline">Source ↗</a>
+                        <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-[#8A5E00] hover:underline">Source ↗</a>
                       ) : null}
                     </div>
                   </div>
@@ -3213,11 +3476,14 @@ function MissionsSection() {
   const [endsAt, setEndsAt] = useState("");
   const [creativeId, setCreativeId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setMissions(await api<MissionRow[]>("/missions/all"));
-    } catch {
+    } catch (e) {
+      setLoadError((e as Error).message);
       setMissions([]);
     }
   }, [api]);
@@ -3262,7 +3528,7 @@ function MissionsSection() {
             <div>
               <label className="mb-1 block text-sm font-bold text-slate-700">Title *</label>
               <input
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
                 placeholder="e.g. Share the Hyderabad rally poster"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -3271,7 +3537,7 @@ function MissionsSection() {
             <div>
               <label className="mb-1 block text-sm font-bold text-slate-700">Hashtag</label>
               <input
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
                 placeholder="#MyTRS"
                 value={hashtag}
                 onChange={(e) => setHashtag(e.target.value)}
@@ -3280,7 +3546,7 @@ function MissionsSection() {
             <div className="sm:col-span-2">
               <label className="mb-1 block text-sm font-bold text-slate-700">Caption (optional)</label>
               <input
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
                 placeholder="Short CTA for workers"
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
@@ -3290,7 +3556,7 @@ function MissionsSection() {
               <label className="mb-1 block text-sm font-bold text-slate-700">Starts At *</label>
               <input
                 type="datetime-local"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
                 value={startsAt}
                 onChange={(e) => setStartsAt(e.target.value)}
               />
@@ -3299,7 +3565,7 @@ function MissionsSection() {
               <label className="mb-1 block text-sm font-bold text-slate-700">Ends At *</label>
               <input
                 type="datetime-local"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
                 value={endsAt}
                 onChange={(e) => setEndsAt(e.target.value)}
               />
@@ -3310,7 +3576,7 @@ function MissionsSection() {
                 type="number"
                 min={1}
                 max={500}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron"
                 value={bonusPoints}
                 onChange={(e) => setBonusPoints(Number(e.target.value))}
               />
@@ -3318,7 +3584,7 @@ function MissionsSection() {
             <div>
               <label className="mb-1 block text-sm font-bold text-slate-700">Creative ID (optional)</label>
               <input
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron font-mono text-xs"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron font-mono text-xs"
                 placeholder="Link to a specific creative"
                 value={creativeId}
                 onChange={(e) => setCreativeId(e.target.value)}
@@ -3328,7 +3594,7 @@ function MissionsSection() {
           <button
             disabled={busy}
             onClick={handleCreate}
-            className="rounded-md bg-saffron px-6 py-2 text-sm font-bold text-navy transition hover:brightness-110 disabled:opacity-50"
+            className="rounded-lg bg-saffron px-6 py-2 text-sm font-bold text-navy transition hover:brightness-110 disabled:opacity-50"
           >
             {busy ? "Creating…" : "Create Mission"}
           </button>
@@ -3338,7 +3604,9 @@ function MissionsSection() {
       <section>
         <SectionHeader title="All Missions" count={missions?.length} />
         <div className="space-y-3">
-          {missions === null ? (
+          {loadError ? (
+            <LoadError message={loadError} onRetry={load} />
+          ) : missions === null ? (
             [0, 1].map((i) => <SkeletonRow key={i} />)
           ) : missions.length === 0 ? (
             <EmptyState glyph="🎯" title="No missions yet" message="Create a Trend Alert mission above." />
@@ -3355,7 +3623,7 @@ function MissionsSection() {
                     <div>
                       <div className="font-bold text-slate-900">{m.title}</div>
                       {m.caption && <div className="text-sm text-slate-500 mt-0.5">{m.caption}</div>}
-                      {m.hashtag && <div className="text-sm font-bold text-saffron mt-0.5">{m.hashtag}</div>}
+                      {m.hashtag && <div className="text-sm font-bold text-[#8A5E00] mt-0.5">{m.hashtag}</div>}
                       <div className="mt-1 text-xs text-slate-400">
                         {formatDate(m.startsAt)} → {formatDate(m.endsAt)} · {m.completionCount} completions
                       </div>
@@ -3395,6 +3663,8 @@ type PollItem = {
   endsAt: string;
   createdAt: string;
   _count: { votes: number };
+  aCount: number;
+  bCount: number;
 };
 
 function PollsSection() {
@@ -3406,10 +3676,12 @@ function PollsSection() {
   const [optionB, setOptionB] = useState("కాదు / No");
   const [endsAt, setEndsAt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
-    try { setPolls(await api<PollItem[]>("/polls")); } catch (e) { toast((e as Error).message, "error"); }
-  }, [api, toast]);
+    setLoadError(undefined);
+    try { setPolls(await api<PollItem[]>("/polls/all")); } catch (e) { setLoadError((e as Error).message); }
+  }, [api]);
   useEffect(() => { void load(); }, [load]);
 
   async function create() {
@@ -3431,11 +3703,11 @@ function PollsSection() {
         <div className="space-y-3 mt-4">
           <input className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Question (Telugu + English)" value={question} onChange={e => setQuestion(e.target.value)} />
           <div className="flex gap-3">
-            <input className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Option A" value={optionA} onChange={e => setOptionA(e.target.value)} />
-            <input className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Option B" value={optionB} onChange={e => setOptionB(e.target.value)} />
+            <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Option A" value={optionA} onChange={e => setOptionA(e.target.value)} />
+            <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Option B" value={optionB} onChange={e => setOptionB(e.target.value)} />
           </div>
           <input type="datetime-local" className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" value={endsAt} onChange={e => setEndsAt(e.target.value)} />
-          <button disabled={busy || !question.trim() || !endsAt} onClick={create} className="rounded-md bg-saffron px-6 py-2 text-sm font-bold text-navy transition hover:brightness-110 disabled:opacity-50">
+          <button disabled={busy || !question.trim() || !endsAt} onClick={create} className="rounded-lg bg-saffron px-6 py-2 text-sm font-bold text-navy transition hover:brightness-110 disabled:opacity-50">
             {busy ? "Creating…" : "Create Poll"}
           </button>
         </div>
@@ -3444,7 +3716,7 @@ function PollsSection() {
       <section>
         <SectionHeader title="All Polls" count={polls?.length} />
         <div className="space-y-3">
-          {polls === null ? [0,1].map(i => <SkeletonRow key={i} />) : polls.length === 0 ? (
+          {loadError ? <LoadError message={loadError} onRetry={load} /> : polls === null ? [0,1].map(i => <SkeletonRow key={i} />) : polls.length === 0 ? (
             <EmptyState glyph="📊" title="No polls yet" message="Create one above." />
           ) : polls.map(p => {
             const ended = new Date(p.endsAt) < new Date();
@@ -3453,7 +3725,7 @@ function PollsSection() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1">
                     <div className="font-bold text-slate-900">{p.question}</div>
-                    <div className="mt-1 text-sm text-slate-500">{p.optionA} vs {p.optionB}</div>
+                    <div className="mt-1 text-sm text-slate-500">{p.optionA}: <b>{p.aCount}</b> vs {p.optionB}: <b>{p.bCount}</b></div>
                     <div className="mt-2 text-xs text-slate-400">{p._count.votes} votes · ends {formatDate(p.endsAt)}</div>
                   </div>
                   <span className={`rounded-full px-2 py-0.5 text-xs font-bold shrink-0 ${ended ? "bg-slate-100 text-slate-500" : "bg-green-100 text-green-700"}`}>{ended ? "Ended" : "Live"}</span>
@@ -3480,10 +3752,12 @@ function CrisisSection() {
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
-    try { setAlerts(await api<CrisisAlert[]>("/crisis/active")); } catch (e) { toast((e as Error).message, "error"); }
-  }, [api, toast]);
+    setLoadError(undefined);
+    try { setAlerts(await api<CrisisAlert[]>("/crisis/active")); } catch (e) { setLoadError((e as Error).message); }
+  }, [api]);
   useEffect(() => { void load(); }, [load]);
 
   async function activate() {
@@ -3514,7 +3788,7 @@ function CrisisSection() {
         <div className="space-y-3">
           <input className="w-full rounded-lg border border-red-300 px-4 py-2.5 text-sm outline-none focus:border-red-500" placeholder="Alert title" value={title} onChange={e => setTitle(e.target.value)} />
           <textarea className="w-full rounded-lg border border-red-300 px-4 py-2.5 text-sm outline-none focus:border-red-500 resize-none" rows={3} placeholder="Alert message (bilingual)" value={message} onChange={e => setMessage(e.target.value)} />
-          <button disabled={busy || !title.trim() || !message.trim()} onClick={activate} className="rounded-md bg-red-600 px-6 py-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+          <button disabled={busy || !title.trim() || !message.trim()} onClick={activate} className="rounded-lg bg-red-600 px-6 py-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">
             {busy ? "Activating…" : "Activate Crisis Alert"}
           </button>
         </div>
@@ -3523,7 +3797,8 @@ function CrisisSection() {
       <section>
         <SectionHeader title="Active Alerts" count={alerts?.length} />
         <div className="space-y-3">
-          {alerts === null ? [0,1].map(i => <SkeletonRow key={i} />) : alerts.length === 0 ? (
+          {(alerts?.length ?? 0) >= 100 ? <p className="text-sm font-semibold text-amber-600">Showing the first 100.</p> : null}
+          {loadError ? <LoadError message={loadError} onRetry={load} /> : alerts === null ? [0,1].map(i => <SkeletonRow key={i} />) : alerts.length === 0 ? (
             <EmptyState glyph="✅" title="No active alerts" message="No crisis alerts currently active." />
           ) : alerts.map(a => (
             <div key={a.id} className="rounded-xl border border-red-200 bg-white p-4 shadow-sm flex items-start justify-between gap-4">
@@ -3532,7 +3807,7 @@ function CrisisSection() {
                 <div className="text-sm text-slate-600 mt-1">{a.message}</div>
                 <div className="text-xs text-slate-400 mt-2">{formatDate(a.createdAt)}</div>
               </div>
-              <button onClick={() => resolve(a.id)} className="shrink-0 rounded-md bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200">Resolve</button>
+              <button onClick={() => resolve(a.id)} className="shrink-0 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200">Resolve</button>
             </div>
           ))}
         </div>
@@ -3557,10 +3832,12 @@ function OppositionSection() {
   const [replyId, setReplyId] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
-    try { setItems(await api<OppositionItem[]>("/opposition")); } catch (e) { toast((e as Error).message, "error"); }
-  }, [api, toast]);
+    setLoadError(undefined);
+    try { setItems(await api<OppositionItem[]>("/opposition")); } catch (e) { setLoadError((e as Error).message); }
+  }, [api]);
   useEffect(() => { void load(); }, [load]);
 
   async function create() {
@@ -3595,7 +3872,7 @@ function OppositionSection() {
           <input className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Party name (e.g. BJP, Congress)" value={party} onChange={e => setParty(e.target.value)} />
           <input className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Headline / claim" value={headline} onChange={e => setHeadline(e.target.value)} />
           <textarea className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron resize-none" rows={3} placeholder="Full details (optional)" value={details} onChange={e => setDetails(e.target.value)} />
-          <button disabled={busy || !party.trim() || !headline.trim()} onClick={create} className="rounded-md bg-saffron px-6 py-2 text-sm font-bold text-navy transition hover:brightness-110 disabled:opacity-50">
+          <button disabled={busy || !party.trim() || !headline.trim()} onClick={create} className="rounded-lg bg-saffron px-6 py-2 text-sm font-bold text-navy transition hover:brightness-110 disabled:opacity-50">
             {busy ? "Saving…" : "Add to Tracker"}
           </button>
         </div>
@@ -3604,7 +3881,8 @@ function OppositionSection() {
       <section>
         <SectionHeader title="All Items" count={items?.length} />
         <div className="space-y-3">
-          {items === null ? [0,1].map(i => <SkeletonRow key={i} />) : items.length === 0 ? (
+          {(items?.length ?? 0) >= 30 ? <p className="text-sm font-semibold text-amber-600">Showing the first 30 (newest).</p> : null}
+          {loadError ? <LoadError message={loadError} onRetry={load} /> : items === null ? [0,1].map(i => <SkeletonRow key={i} />) : items.length === 0 ? (
             <EmptyState glyph="🛡️" title="No items yet" message="Add opposition attacks above to craft counter-narratives." />
           ) : items.map(item => (
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
@@ -3622,12 +3900,12 @@ function OppositionSection() {
                 <div className="space-y-2">
                   <textarea className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-saffron resize-none" rows={3} placeholder="TRS counter-narrative" value={reply} onChange={e => setReply(e.target.value)} />
                   <div className="flex gap-2">
-                    <button disabled={busy} onClick={() => addResponse(item.id)} className="rounded-md bg-saffron px-4 py-1.5 text-xs font-bold text-navy disabled:opacity-50">{busy ? "Saving…" : "Save Response"}</button>
-                    <button onClick={() => { setReplyId(null); setReply(""); }} className="rounded-md bg-slate-100 px-4 py-1.5 text-xs font-bold text-slate-600">Cancel</button>
+                    <button disabled={busy} onClick={() => addResponse(item.id)} className="rounded-lg bg-saffron px-4 py-1.5 text-xs font-bold text-navy disabled:opacity-50">{busy ? "Saving…" : "Save Response"}</button>
+                    <button onClick={() => { setReplyId(null); setReply(""); }} className="rounded-lg bg-slate-100 px-4 py-1.5 text-xs font-bold text-slate-600">Cancel</button>
                   </div>
                 </div>
               ) : (
-                <button onClick={() => { setReplyId(item.id); setReply(""); }} className="text-xs font-bold text-saffron hover:underline">+ Add TRS response</button>
+                <button onClick={() => { setReplyId(item.id); setReply(""); }} className="text-xs font-bold text-[#8A5E00] hover:underline">+ Add TRS response</button>
               )}
               <div className="text-xs text-slate-400">{formatDate(item.createdAt)}</div>
             </div>
@@ -3651,13 +3929,27 @@ function BoothTasksSection() {
   const [orgUnitId, setOrgUnitId] = useState("");
   const [report, setReport] = useState<TaskReport | null>(null);
   const [busy, setBusy] = useState(false);
+  const seq = useRef(0);
 
   async function load() {
-    if (!orgUnitId.trim()) return;
+    if (!orgUnitId) return;
+    const mySeq = ++seq.current;
     setBusy(true);
-    try { setReport(await api<TaskReport>(`/booth-tasks/report?orgUnitId=${encodeURIComponent(orgUnitId.trim())}`)); }
-    catch (e) { toast((e as Error).message, "error"); }
-    finally { setBusy(false); }
+    try {
+      const res = await api<TaskReport>(`/booth-tasks/report?orgUnitId=${encodeURIComponent(orgUnitId)}`);
+      if (seq.current === mySeq) setReport(res);
+    } catch (e) {
+      if (seq.current === mySeq) toast((e as Error).message, "error");
+    } finally {
+      if (seq.current === mySeq) setBusy(false);
+    }
+  }
+
+  function selectUnit(id: string) {
+    seq.current++; // drop any report still loading for the previous unit
+    setOrgUnitId(id);
+    setReport(null);
+    setBusy(false);
   }
 
   return (
@@ -3665,17 +3957,17 @@ function BoothTasksSection() {
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <SectionHeader title="Task Report by Unit" />
         <div className="flex gap-3 mt-4">
-          <input className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Org Unit ID" value={orgUnitId} onChange={e => setOrgUnitId(e.target.value)} onKeyDown={e => e.key === "Enter" && load()} />
-          <button disabled={busy || !orgUnitId.trim()} onClick={load} className="rounded-md bg-navy px-5 py-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">{busy ? "Loading…" : "Load"}</button>
+          <div className="flex-1"><UnitSelect value={orgUnitId} onChange={selectUnit} /></div>
+          <button disabled={busy || !orgUnitId} onClick={load} className="rounded-lg bg-navy px-5 py-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">{busy ? "Loading…" : "Load"}</button>
         </div>
       </section>
 
       {report !== null && (
         <>
           <div className="grid grid-cols-3 gap-3">
-            <StatCard label="Total tasks" value={report.total} accent="navy" />
-            <StatCard label="Completed" value={report.completedCount} accent="green" />
-            <StatCard label="Completion %" value={`${report.pct}%`} accent="saffron" />
+            <StatCard label="Total tasks" value={report.total} />
+            <StatCard label="Completed" value={report.completedCount} />
+            <StatCard label="Completion %" value={`${report.pct}%`} />
           </div>
           <section>
             <SectionHeader title="Tasks" count={report.tasks.length} />
@@ -3720,25 +4012,36 @@ function WaGroupsSection() {
   const [info, setInfo] = useState<WaGroupInfo | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
-  async function fetchGroup() {
-    if (!orgUnitId.trim()) return;
-    setBusy(true);
-    try { setInfo(await api<WaGroupInfo>(`/wa-groups/${orgUnitId.trim()}`)); }
-    catch (e) {
-      setInfo(null);
+  const seq = useRef(0);
+
+  async function fetchGroup(unitId: string) {
+    const mySeq = ++seq.current;
+    setInfo(undefined);
+    if (!unitId) return;
+    try {
+      const res = await api<WaGroupInfo | null>(`/wa-groups/${unitId}`);
+      if (seq.current === mySeq) setInfo(res);
+    } catch (e) {
+      if (seq.current !== mySeq) return;
       const msg = (e as Error).message ?? "";
       if (!msg.includes("404") && !msg.includes("Not Found")) toast(msg || "Failed to load group", "error");
     }
-    finally { setBusy(false); }
+  }
+
+  function selectUnit(id: string) {
+    setOrgUnitId(id);
+    setLink("");
+    setLabel("");
+    void fetchGroup(id);
   }
 
   async function upsert() {
-    if (!orgUnitId.trim() || !link.trim()) return;
+    if (!orgUnitId || !link.trim()) return;
     setBusy(true);
     try {
-      await api(`/wa-groups/${orgUnitId.trim()}`, { method: "PUT", body: JSON.stringify({ link, label: label || undefined }) });
+      await api(`/wa-groups/${orgUnitId}`, { method: "PUT", body: JSON.stringify({ link, label: label || undefined }) });
       toast("Group saved", "success");
-      void fetchGroup();
+      void fetchGroup(orgUnitId);
     } catch (e) { toast((e as Error).message, "error"); }
     finally { setBusy(false); }
   }
@@ -3748,7 +4051,7 @@ function WaGroupsSection() {
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <SectionHeader title="Manage WhatsApp Group" />
         <div className="space-y-3 mt-4">
-          <input className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Org Unit ID" value={orgUnitId} onChange={e => setOrgUnitId(e.target.value)} onBlur={fetchGroup} />
+          <UnitSelect value={orgUnitId} onChange={selectUnit} />
           {info !== undefined && info !== null && (
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-600">
               Current: <a href={info.link} target="_blank" rel="noreferrer" className="font-bold text-green-700 hover:underline">{info.label ?? info.link}</a> · updated {formatDate(info.updatedAt)}
@@ -3756,7 +4059,7 @@ function WaGroupsSection() {
           )}
           <input className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="WhatsApp invite link (https://chat.whatsapp.com/…)" value={link} onChange={e => setLink(e.target.value)} />
           <input className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-saffron" placeholder="Label (optional, e.g. Booth 42 Karyakartalu)" value={label} onChange={e => setLabel(e.target.value)} />
-          <button disabled={busy || !orgUnitId.trim() || !link.trim()} onClick={upsert} className="rounded-md bg-green-600 px-6 py-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+          <button disabled={busy || !orgUnitId || !link.trim()} onClick={upsert} className="rounded-lg bg-green-600 px-6 py-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">
             {busy ? "Saving…" : "Save Group"}
           </button>
         </div>
@@ -3775,6 +4078,7 @@ interface VoterContactRow {
   id: string;
   voterName: string;
   boothId: string;
+  boothName?: string | null;
   sentiment: VoterContactSentiment;
   issue?: string;
   createdAt: string;
@@ -3787,7 +4091,7 @@ interface CanvassingStats {
   negative: number;
   undecided: number;
   recentContacts: VoterContactRow[];
-  boothCoverage: { boothId: string; count: number }[];
+  boothCoverage: { boothId: string; boothName?: string | null; count: number }[];
 }
 
 const SENTIMENT_META: {
@@ -3807,22 +4111,15 @@ function CanvassingSection() {
   const { toast } = useToast();
   const [stats, setStats] = useState<CanvassingStats | null>(null);
   const loading = stats === null;
+  const [loadError, setLoadError] = useState<string>();
 
   const load = useCallback(async () => {
+    setLoadError(undefined);
     try {
       setStats(await api<CanvassingStats>("/admin/canvassing/stats"));
-    } catch {
-      // Endpoint may not exist yet — fall back to a graceful empty state
-      setStats({
-        total: 0,
-        positive: 0,
-        neutral: 0,
-        negative: 0,
-        undecided: 0,
-        recentContacts: [],
-        boothCoverage: [],
-      });
-      toast("Canvassing stats unavailable — endpoint not yet deployed", "error");
+    } catch (e) {
+      setLoadError((e as Error).message);
+      toast(`Canvassing stats unavailable: ${(e as Error).message}`, "error");
     }
   }, [api, toast]);
 
@@ -3833,15 +4130,17 @@ function CanvassingSection() {
     return `${Math.round((n / stats.total) * 100)}%`;
   }
 
+  if (loadError) return <LoadError message={loadError} onRetry={load} />;
+
   return (
     <div className="space-y-8">
       {/* Total counter */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-navy/20 bg-navy p-5 text-white shadow-sm lg:col-span-4">
-          <p className="text-sm font-semibold uppercase tracking-widest text-white/60">Total contacts logged</p>
+          <p className="text-sm font-semibold text-white/60">Total contacts logged</p>
           {loading
             ? <div className="mt-2 h-9 w-24 animate-pulse rounded bg-white/20" />
-            : <p className="mt-1 text-4xl font-extrabold">{stats.total.toLocaleString()}</p>}
+            : <p className="mt-1 text-4xl font-bold">{stats.total.toLocaleString()}</p>}
         </div>
       </section>
 
@@ -3855,12 +4154,12 @@ function CanvassingSection() {
               <div key={key} className={`rounded-xl border p-4 shadow-sm ${card}`}>
                 <div className="flex items-center gap-2">
                   <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />
-                  <span className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
+                  <span className="text-xs font-bold text-slate-500">{label}</span>
                 </div>
                 {loading
                   ? <div className="mt-2 h-8 w-16 animate-pulse rounded bg-slate-200" />
                   : <>
-                      <p className="mt-2 text-3xl font-extrabold text-slate-800">{count.toLocaleString()}</p>
+                      <p className="mt-2 text-3xl font-bold text-slate-800">{count.toLocaleString()}</p>
                       <p className="text-sm font-semibold text-slate-500">{pct(count)} of total</p>
                     </>}
               </div>
@@ -3880,7 +4179,7 @@ function CanvassingSection() {
           ) : (
             <table className="min-w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-slate-100 text-left text-xs font-bold text-slate-400">
                   <th className="pb-2 pr-4">Voter</th>
                   <th className="pb-2 pr-4">Booth</th>
                   <th className="pb-2 pr-4">Sentiment</th>
@@ -3894,7 +4193,7 @@ function CanvassingSection() {
                   return (
                     <tr key={c.id} className="hover:bg-slate-50">
                       <td className="py-2.5 pr-4 font-semibold text-slate-800">{c.voterName}</td>
-                      <td className="py-2.5 pr-4 text-slate-500">{c.boothId}</td>
+                      <td className="py-2.5 pr-4 text-slate-500">{c.boothName ?? c.boothId}</td>
                       <td className="py-2.5 pr-4">
                         <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold">
                           <span className={`h-2 w-2 rounded-full ${meta?.dot ?? "bg-slate-300"}`} />
@@ -3923,15 +4222,15 @@ function CanvassingSection() {
           ) : (
             <table className="min-w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
-                  <th className="pb-2 pr-4">Booth ID</th>
+                <tr className="border-b border-slate-100 text-left text-xs font-bold text-slate-400">
+                  <th className="pb-2 pr-4">Booth</th>
                   <th className="pb-2">Contacts</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {stats.boothCoverage.map(b => (
                   <tr key={b.boothId} className="hover:bg-slate-50">
-                    <td className="py-2.5 pr-4 font-semibold text-slate-800">{b.boothId}</td>
+                    <td className="py-2.5 pr-4 font-semibold text-slate-800">{b.boothName ?? b.boothId}</td>
                     <td className="py-2.5 text-slate-600">{b.count.toLocaleString()}</td>
                   </tr>
                 ))}

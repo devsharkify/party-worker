@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pw-cache-v1';
+const CACHE_NAME = 'pw-cache-v3';
 const PRECACHE_URLS = ['/'];
 
 // ---------------------------------------------------------------------------
@@ -37,8 +37,15 @@ function isImage(url) {
   );
 }
 
-function isApi(url) {
-  return url.includes('/api/') || url.includes(':4000');
+// Only our own static files are cacheable. The API lives on another origin and
+// its responses belong to whoever is signed in, so they must never be stored.
+function isCacheable(request) {
+  const url = new URL(request.url);
+  return (
+    url.origin === self.location.origin &&
+    !url.pathname.startsWith('/api/') &&
+    !request.headers.has('Authorization')
+  );
 }
 
 // Cache-first: serve from cache; fetch and update cache only on miss
@@ -53,22 +60,18 @@ async function cacheFirst(request) {
   return response;
 }
 
-// Network-first: try network, fall back to cache on failure
-async function networkFirst(request) {
+// Pages: always the newest when online (so a release shows at once); without
+// signal, the saved app shell opens any address.
+async function pageNetworkFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
   try {
     const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(CACHE_NAME);
-      cache.put(request, response.clone());
-    }
+    if (response.ok) await cache.put('/', response.clone());
     return response;
-  } catch (_err) {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    return new Response(JSON.stringify({ error: 'offline' }), {
-      status: 503,
-      headers: { 'Content-Type': 'application/json' },
-    });
+  } catch (error) {
+    const shell = await cache.match('/');
+    if (shell) return shell;
+    throw error;
   }
 }
 
@@ -92,14 +95,12 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
 
   // Only handle GET requests
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || !isCacheable(request)) return;
 
-  const url = request.url;
-
-  if (isImage(url)) {
+  if (request.mode === 'navigate') {
+    event.respondWith(pageNetworkFirst(request));
+  } else if (isImage(request.url)) {
     event.respondWith(cacheFirst(request));
-  } else if (isApi(url)) {
-    event.respondWith(networkFirst(request));
   } else {
     event.respondWith(staleWhileRevalidate(request));
   }

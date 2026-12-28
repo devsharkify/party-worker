@@ -3,6 +3,8 @@
  * Mirrors the /field/* API contract exactly.
  */
 
+import { getPosition } from "./location";
+
 /** GET /field/me */
 export interface FieldMe {
   onDuty: boolean;
@@ -51,4 +53,52 @@ export function timeAgo(iso: string | null | undefined, lang: "te" | "en"): stri
   if (hours < 24) return lang === "te" ? `${hours} గంటల క్రితం` : `${hours} hr ago`;
   const days = Math.floor(hours / 24);
   return lang === "te" ? `${days} రోజుల క్రితం` : `${days} d ago`;
+}
+
+// The ping loop lives outside React so that leaving the Voters screen does not
+// stop duty. Timers still pause while the OS has the app suspended.
+type Api = <T>(path: string, opts?: RequestInit) => Promise<T>;
+
+let pingTimer: ReturnType<typeof setInterval> | null = null;
+let pingRun = 0;
+const pingListeners = new Set<() => void>();
+
+export async function sendDutyPosition(api: Api, run?: number): Promise<void> {
+  const pos = await getPosition();
+  // Duty was switched off while we were waiting for a GPS fix.
+  if (run !== undefined && run !== pingRun) return;
+  await api<{ ok: boolean; onDuty: boolean }>("/field/location", {
+    method: "POST",
+    body: JSON.stringify({ ...pos, onDuty: true }),
+  });
+  pingListeners.forEach((listener) => listener());
+}
+
+export function stopDutyPings(): void {
+  pingRun += 1;
+  if (pingTimer != null) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+}
+
+/** (Re)start the loop. `immediately` sends one ping without waiting a tick. */
+export function startDutyPings(api: Api, immediately = false): void {
+  stopDutyPings();
+  const run = pingRun;
+  const tick = () => {
+    void sendDutyPosition(api, run).catch(() => {
+      // Transient ping failure — keep trying on the next tick.
+    });
+  };
+  pingTimer = setInterval(tick, DUTY_PING_INTERVAL_MS);
+  if (immediately) tick();
+}
+
+/** Called after every successful ping. Returns the unsubscribe function. */
+export function onDutyPing(listener: () => void): () => void {
+  pingListeners.add(listener);
+  return () => {
+    pingListeners.delete(listener);
+  };
 }

@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/.next
+**/out
+**/.turbo
+**/.expo
+**/.storage
+**/*.tsbuildinfo
+.git
+**/.env
+**/.env.*
+apps/app
+apps/admin
+apps/cf-redirect
+docs

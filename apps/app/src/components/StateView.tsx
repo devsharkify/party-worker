@@ -39,7 +39,7 @@ export function StateView({
           onPress={onRetry}
           style={({ pressed }) => [s.retry, { opacity: pressed ? 0.85 : 1 }]}
         >
-          <Text style={s.retryText}>↻ {retryLabel}</Text>
+          <Text style={s.retryText}>{retryLabel}</Text>
         </Pressable>
       ) : null}
     </View>

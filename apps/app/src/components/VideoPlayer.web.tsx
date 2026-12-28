@@ -1,10 +1,11 @@
 // Web-only: renders an HTML5 <video> element with the worker identity overlay
 // drawn on top as React Native Views (react-native-web maps them to DOM divs).
-import { forwardRef, useImperativeHandle, useRef } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
-import { RemoteImage } from "./RemoteImage";
-import { colors, fontFamily, lh } from "../theme";
+import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
+import { mediaWindow, WINDOW_FIT, wholePictureBox, type PosterPerson, type TemplateShape } from "@pw/shared";
+import { Poster } from "./Poster";
 
 export interface VideoPlayerHandle {
   /** Returns the underlying HTMLVideoElement (web only). */
@@ -15,56 +16,83 @@ interface Props {
   sourceUrl: string;
   thumbnailUrl?: string | null;
   photoUrl?: string | null;
-  name: string;
-  designation?: string | null;
-  booth: string;
-  aiLabel: string;
+  leaderPhotoUrl?: string | null;
+  template: TemplateShape;
+  person: PosterPerson;
+  width: number;
   showControls?: boolean;
+  /** The clip already contains the design. */
+  isFinished?: boolean;
 }
 
 const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
-  { sourceUrl, thumbnailUrl, photoUrl, name, designation, booth, aiLabel, showControls = true },
+  { sourceUrl, thumbnailUrl, photoUrl, leaderPhotoUrl, template, person, width, showControls = true, isFinished = false },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [clip, setClip] = useState<{ width: number; height: number }>();
+  // A design with a window shows the clip only there.
+  const media = isFinished ? null : mediaWindow(template);
+  const scale = width / template.canvasWidth;
+  const isWhole = !!media && !!clip && !!wholePictureBox(clip.width, clip.height, media.w, media.h, WINDOW_FIT);
+  const place = media
+    ? {
+        left: media.x * scale, top: media.y * scale, width: media.w * scale, height: media.h * scale,
+        objectFit: isWhole ? "contain" : "cover", objectPosition: isWhole ? "center" : `50% ${WINDOW_FIT.focus * 100}%`,
+      }
+    : null;
+  const isTelugu = useTranslation().i18n.language !== "en";
+
+  function togglePlay() {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => setIsPlaying(false));
+    else video.pause();
+  }
 
   useImperativeHandle(ref, () => ({
     getVideoElement: () => videoRef.current,
   }));
 
   return (
-    <View style={st.wrap}>
+    <View style={[st.wrap, { width, height: (width * template.canvasHeight) / template.canvasWidth }]}>
       {/* HTML5 video element — rendered natively by react-native-web */}
       <video
         ref={videoRef}
         src={sourceUrl}
         poster={thumbnailUrl ?? undefined}
-        controls={showControls}
+        // The browser's own buttons would sit on top of the design.
+        controls={showControls && isFinished}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onLoadedMetadata={(e) => setClip({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
         playsInline
         muted={false}
         crossOrigin="anonymous"
-        style={st.video as unknown as React.CSSProperties}
+        style={{ ...st.video, ...place } as unknown as React.CSSProperties}
       />
 
-      {/* Scrim for text legibility */}
-      <View style={st.scrim} pointerEvents="none" />
-
-      {/* Worker identity overlay */}
-      <View style={st.identity} pointerEvents="none">
-        <View style={st.photoWrap}>
-          <RemoteImage uri={photoUrl} width={64} height={64} radius={32} placeholderColor="#cbd5e1" />
+      {isFinished ? null : (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Poster template={template} person={person} photoUrl={photoUrl} leaderPhotoUrl={leaderPhotoUrl} width={width} />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={st.name} numberOfLines={1}>{name}</Text>
-          {designation ? <Text style={st.designation} numberOfLines={1}>{designation}</Text> : null}
-          <Text style={st.booth} numberOfLines={1}>{booth}</Text>
-        </View>
-      </View>
-
-      {/* AI label band */}
-      <View style={st.aiBand} pointerEvents="none">
-        <Text style={st.aiText}>{aiLabel}</Text>
-      </View>
+      )}
+      {isFinished ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isPlaying ? (isTelugu ? "ఆపండి" : "Pause") : isTelugu ? "ప్లే చేయండి" : "Play"}
+          onPress={togglePlay}
+          style={st.playArea}
+        >
+          {isPlaying ? null : (
+            <View style={st.playButton}>
+              <Feather name="play" size={28} color="#0B1F3A" />
+            </View>
+          )}
+        </Pressable>
+      )}
     </View>
   );
 });
@@ -73,13 +101,20 @@ export default VideoPlayer;
 
 const st = StyleSheet.create({
   wrap: {
-    width: "100%",
-    maxWidth: 340,
-    aspectRatio: 9 / 16,
     borderRadius: 16,
     overflow: "hidden",
     backgroundColor: "#000",
     position: "relative",
+  },
+  playArea: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  playButton: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    paddingLeft: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.88)",
   },
   video: {
     position: "absolute",
@@ -89,42 +124,4 @@ const st = StyleSheet.create({
     height: "100%",
     objectFit: "cover",
   } as object,
-  scrim: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: "50%",
-    // RN-web rejects the `background` shorthand — use the longhand property.
-    backgroundImage: "linear-gradient(to bottom, transparent, rgba(0,0,0,0.68))",
-  } as object,
-  identity: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: "12%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  photoWrap: {
-    borderRadius: 35,
-    borderWidth: 3,
-    borderColor: "#fff",
-    overflow: "hidden",
-  },
-  name: { color: "#fff", fontSize: 16, fontWeight: "700", textShadowColor: "#000", textShadowRadius: 6, fontFamily, lineHeight: lh(16) },
-  designation: { color: colors.gold, fontSize: 12, fontWeight: "700", fontFamily, lineHeight: lh(12) },
-  booth: { color: "#fff", fontSize: 11, fontFamily, lineHeight: lh(11) },
-  aiBand: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: "7%",
-    backgroundColor: "rgba(0,0,0,0.62)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  aiText: { color: "#fff", fontSize: 10, fontWeight: "600" },
 });

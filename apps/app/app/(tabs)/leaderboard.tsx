@@ -1,3 +1,4 @@
+import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import { useState } from "react";
 import {
   FlatList,
@@ -10,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useTranslation } from "react-i18next";
+import { TIER_LABELS } from "@pw/shared";
 import type { LeaderboardEntry, LeaderboardView, OrgUnitType, PoolView } from "@pw/shared";
 import { useApi } from "../../src/hooks";
 import { RowSkeleton } from "../../src/components/Skeleton";
@@ -20,13 +22,6 @@ import { colors, fontFamily, lh, radius, shadow, tierColor } from "../../src/the
 
 const LEVELS: OrgUnitType[] = ["booth", "mandal", "constituency", "district", "state"];
 
-const MEDAL: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
-const MEDAL_BG: Record<number, string> = {
-  1: "rgba(255,179,0,0.12)",
-  2: "rgba(192,192,192,0.12)",
-  3: "rgba(205,127,50,0.12)",
-};
-
 const L = {
   errorTitle: { te: "లీడర్‌బోర్డ్ లోడ్ కాలేదు", en: "Couldn't load the leaderboard" },
   emptyTitle: { te: "ర్యాంకింగ్‌లు లేవు", en: "No rankings yet" },
@@ -35,6 +30,7 @@ const L = {
 };
 
 export default function Leaderboard() {
+  const tabSpace = useTabBarSpace();
   const { t, i18n } = useTranslation();
   const lang = i18n.language as "te" | "en";
   const [level, setLevel] = useState<OrgUnitType>("booth");
@@ -42,6 +38,10 @@ export default function Leaderboard() {
     `/scoring/leaderboard?level=${level}`,
   );
   const pool = useApi<PoolView>("/scoring/pool");
+
+  // A podium needs three people who have actually scored.
+  const top = (data?.entries ?? []).slice(0, 3);
+  const podium = top.length === 3 && top.every((e) => e.points > 0) ? top : null;
 
   return (
     <View style={st.fill}>
@@ -69,11 +69,11 @@ export default function Leaderboard() {
         </ScrollView>
       </View>
 
-      {/* Viewer rank banner */}
+      {/* My position */}
       {data ? (
         <View style={st.rankBanner}>
           <View style={st.rankBannerLeft}>
-            <Feather name="map-pin" size={13} color={colors.primary} />
+            <Feather name="map-pin" size={15} color={colors.textMutedOnDark} />
             <Text style={st.rankUnit} numberOfLines={1}>
               {data.orgUnitName}
             </Text>
@@ -96,7 +96,7 @@ export default function Leaderboard() {
                 }}
                 style={({ pressed }) => [st.shareRankBtn, pressed && { opacity: 0.75 }]}
               >
-                <Feather name="share-2" size={14} color={colors.primary} />
+                <Feather name="share-2" size={18} color={colors.primaryDark} />
               </Pressable>
             )}
           </View>
@@ -119,9 +119,10 @@ export default function Leaderboard() {
         />
       ) : (
         <FlatList
-          data={data?.entries ?? []}
+          data={(data?.entries ?? []).slice(podium ? 3 : 0)}
+          ListHeaderComponent={podium ? <Podium top={podium} /> : null}
           keyExtractor={(e) => e.userId}
-          contentContainerStyle={st.listContent}
+          contentContainerStyle={[st.listContent, { paddingBottom: tabSpace }]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -132,13 +133,13 @@ export default function Leaderboard() {
             />
           }
           ListEmptyComponent={
-            <StateView
+            podium ? null : <StateView
               title={L.emptyTitle[lang] ?? L.emptyTitle.en}
               message={L.emptyMsg[lang] ?? L.emptyMsg.en}
             />
           }
           renderItem={({ item }) => (
-            <Row entry={item} youLabel={t("leaderboard.you")} />
+            <Row entry={item} youLabel={t("leaderboard.you")} lang={lang} />
           )}
           ListFooterComponent={
             pool.data ? <PoolCard pool={pool.data} lang={lang} /> : null
@@ -149,24 +150,42 @@ export default function Leaderboard() {
   );
 }
 
-function Row({ entry: e, youLabel }: { entry: LeaderboardEntry; youLabel: string }) {
+const PODIUM_ORDER = [1, 0, 2] as const;
+const PODIUM_HEIGHT = [92, 64, 48] as const;
+const PODIUM_COLOR = [colors.gold, "#C5CCDA", "#DDA777"] as const;
+
+/** Second, first, third: the winner stands in the middle and highest. */
+function Podium({ top }: { top: LeaderboardEntry[] }) {
+  return (
+    <View style={st.podium}>
+      {PODIUM_ORDER.map((i) => {
+        const e = top[i];
+        const size = i === 0 ? 76 : 60;
+        return (
+          <View key={e.userId} style={st.podiumCol} accessibilityLabel={`${e.rank}. ${e.name}, ${e.points}`}>
+            <View style={[st.podiumPhoto, { borderColor: PODIUM_COLOR[i] }]}>
+              <RemoteImage uri={e.photoUrl} width={size} height={size} radius={size / 2} placeholderColor={colors.bgDeep} />
+            </View>
+            <Text style={[st.podiumName, e.isViewer && { color: colors.primary }]} numberOfLines={1}>
+              {e.name}
+            </Text>
+            <Text style={st.podiumPoints}>{e.points.toLocaleString("en-IN")}</Text>
+            <View style={[st.podiumStep, { height: PODIUM_HEIGHT[i], backgroundColor: PODIUM_COLOR[i] }]}>
+              <Text style={st.podiumRank}>{e.rank}</Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Row({ entry: e, youLabel, lang }: { entry: LeaderboardEntry; youLabel: string; lang: "te" | "en" }) {
   const tc = tierColor[e.tier] ?? colors.textMuted;
-  const medal = MEDAL[e.rank];
-  const medalBg = MEDAL_BG[e.rank];
 
   return (
-    <View style={[
-      st.row,
-      e.isViewer && st.rowViewer,
-      medalBg ? { backgroundColor: medalBg } : null,
-    ]}>
-      <View style={st.rankCol}>
-        {medal ? (
-          <Text style={st.medalEmoji}>{medal}</Text>
-        ) : (
-          <Text style={st.rank}>{e.rank}</Text>
-        )}
-      </View>
+    <View style={[st.row, e.isViewer && st.rowViewer]}>
+      <Text style={st.rank}>{e.rank}</Text>
       <RemoteImage uri={e.photoUrl} width={44} height={44} radius={22} placeholderColor={colors.cardMuted} />
       <View style={{ flex: 1 }}>
         <View style={st.nameRow}>
@@ -174,24 +193,24 @@ function Row({ entry: e, youLabel }: { entry: LeaderboardEntry; youLabel: string
             {e.name}
           </Text>
           {e.isVerified ? (
-            <Text style={st.verifiedBadge}>✓</Text>
+            <Feather name="check-circle" size={14} color={colors.success} />
           ) : null}
           {e.isViewer ? (
             <View style={st.youBadge}>
-              <Text style={st.youBadgeText}>YOU</Text>
+              <Text style={st.youBadgeText}>{youLabel}</Text>
             </View>
           ) : null}
         </View>
         <View style={[st.tierChip, { backgroundColor: tc + "22" }]}>
           <View style={[st.tierDot, { backgroundColor: tc }]} />
-          <Text style={[st.tier, { color: tc }]}>{e.tier}</Text>
+          <Text style={[st.tier, { color: tc }]}>{TIER_LABELS[e.tier]?.[lang] ?? e.tier}</Text>
         </View>
       </View>
       <View style={st.pointsCol}>
         <Text style={[st.points, e.isViewer && st.pointsViewer]}>
           {e.points.toLocaleString()}
         </Text>
-        <Text style={st.pointsLabel}>pts</Text>
+        <Text style={st.pointsLabel}>{lang === "te" ? "పాయింట్లు" : "points"}</Text>
       </View>
     </View>
   );
@@ -234,52 +253,55 @@ function PoolCard({ pool, lang }: { pool: PoolView; lang: "te" | "en" }) {
 }
 
 const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: "#f8f4ff" },
-  chipsBar: { backgroundColor: colors.navy },
-  chipsContent: { paddingHorizontal: 12, paddingVertical: 10, gap: 8, alignItems: "center" },
+  fill: { flex: 1, backgroundColor: colors.bg },
+  chipsBar: { backgroundColor: colors.bg },
+  chipsContent: { paddingHorizontal: 16, paddingVertical: 8, gap: 8, alignItems: "center" },
   chip: {
+    height: 40,
+    justifyContent: "center",
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.borderOnDark,
-    backgroundColor: "rgba(255,255,255,0.06)",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
   },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { color: colors.textMutedOnDark, fontWeight: "700", fontSize: 13, fontFamily, lineHeight: lh(13) },
+  chipText: { color: colors.text, fontWeight: "600", fontSize: 14, fontFamily, lineHeight: lh(14) },
   chipTextActive: { color: "#fff", fontFamily },
   rankBanner: {
-    backgroundColor: colors.navy,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
+    marginHorizontal: 16,
+    marginTop: 6,
+    backgroundColor: colors.primaryDark,
+    borderRadius: radius.lg,
+    paddingLeft: 18,
+    paddingRight: 12,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    borderBottomWidth: 3,
-    borderBottomColor: colors.primary,
   },
-  rankBannerLeft: {
-    flexDirection: "row",
+  rankBannerLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
+  rankUnit: { color: "#fff", fontWeight: "600", fontSize: 16, flex: 1, fontFamily, lineHeight: lh(16) },
+  rankPill: { alignItems: "flex-end" },
+  rankPillLabel: { color: colors.textMutedOnDark, fontSize: 12, fontFamily, lineHeight: lh(12) },
+  rankPillValue: { color: colors.gold, fontWeight: "700", fontSize: 26, fontFamily, lineHeight: 32 },
+  listContent: { padding: 16, paddingBottom: 32 },
+
+  podium: { flexDirection: "row", alignItems: "flex-end", gap: 10, marginTop: 10, marginBottom: 18 },
+  podiumCol: { flex: 1, alignItems: "center" },
+  podiumPhoto: { borderWidth: 3, borderRadius: radius.pill, padding: 3, marginBottom: 6 },
+  podiumName: { fontSize: 15, fontWeight: "700", color: colors.text, fontFamily, lineHeight: lh(15) },
+  podiumPoints: { fontSize: 14, color: colors.textMuted, marginBottom: 8, fontFamily, lineHeight: lh(14) },
+  podiumStep: {
+    alignSelf: "stretch",
     alignItems: "center",
-    gap: 6,
-    flex: 1,
+    justifyContent: "center",
+    borderTopLeftRadius: radius.md,
+    borderTopRightRadius: radius.md,
   },
-  rankUnit: { color: "#fff", fontWeight: "700", fontSize: 14, flex: 1, fontFamily, lineHeight: lh(14) },
-  rankPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "rgba(232,168,32,0.18)",
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  rankPillLabel: { color: colors.textMutedOnDark, fontSize: 12, fontWeight: "600", fontFamily, lineHeight: lh(12) },
-  rankPillValue: { color: colors.primary, fontWeight: "900", fontSize: 16, fontFamily, lineHeight: lh(16) },
-  listContent: { padding: 14, paddingBottom: 32, gap: 0 },
+  podiumRank: { fontSize: 28, fontWeight: "800", color: colors.primaryDark, fontFamily, lineHeight: 36 },
+
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -294,12 +316,9 @@ const st = StyleSheet.create({
   },
   rowViewer: {
     borderColor: colors.primary,
-    borderWidth: 2,
     backgroundColor: colors.primarySoft,
   },
-  rankCol: { width: 34, alignItems: "center" },
-  rank: { fontWeight: "700", color: colors.textMuted, fontSize: 17, fontFamily, lineHeight: lh(17) },
-  medalEmoji: { fontSize: 24, fontFamily, lineHeight: lh(24) },
+  rank: { width: 26, textAlign: "center", fontWeight: "700", color: colors.textMuted, fontSize: 17, fontFamily, lineHeight: lh(17) },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { fontWeight: "700", color: colors.text, fontSize: 15, flex: 1, fontFamily, lineHeight: lh(15) },
   nameViewer: { color: colors.primaryDark, fontFamily },
@@ -309,9 +328,15 @@ const st = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  youBadgeText: { color: "#fff", fontSize: 9, fontWeight: "900", letterSpacing: 0.5, fontFamily, lineHeight: lh(9) },
-  verifiedBadge: { color: "#22c55e", fontSize: 13, fontWeight: "700", marginLeft: 3 },
-  shareRankBtn: { padding: 6, borderRadius: 999, backgroundColor: colors.primary + "22" },
+  youBadgeText: { color: "#fff", fontSize: 12, fontWeight: "900", letterSpacing: 0.5, fontFamily, lineHeight: lh(12) },
+  shareRankBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.gold,
+  },
   tierChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -323,11 +348,11 @@ const st = StyleSheet.create({
     marginTop: 4,
   },
   tierDot: { width: 7, height: 7, borderRadius: 4 },
-  tier: { fontSize: 11, fontWeight: "700", textTransform: "capitalize", fontFamily, lineHeight: lh(11) },
+  tier: { fontSize: 12, fontWeight: "700", textTransform: "capitalize", fontFamily, lineHeight: lh(12) },
   pointsCol: { alignItems: "flex-end" },
   points: { fontWeight: "700", color: colors.navy, fontSize: 18, fontFamily, lineHeight: lh(18) },
   pointsViewer: { color: colors.primaryDark, fontFamily },
-  pointsLabel: { fontSize: 10, color: colors.textMuted, fontWeight: "600", fontFamily, lineHeight: lh(10) },
+  pointsLabel: { fontSize: 12, color: colors.textMuted, fontWeight: "600", fontFamily, lineHeight: lh(12) },
 
   // Pool card
   poolCard: {

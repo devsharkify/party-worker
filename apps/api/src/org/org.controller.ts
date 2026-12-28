@@ -1,6 +1,8 @@
 import { Controller, Get, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { CurrentUser } from "../auth/current-user.decorator";
+import type { AuthUser } from "../auth/auth.types";
 import { OrgService } from "./org.service";
 
 @ApiTags("org")
@@ -17,7 +19,7 @@ export class OrgController {
 
   /** Election readiness: booth coverage gaps (active last 7 days). */
   @Get("booth-coverage")
-  boothCoverage() {
-    return this.org.getBoothCoverage();
+  boothCoverage(@CurrentUser() user: AuthUser) {
+    return this.org.getBoothCoverage(user);
   }
 }

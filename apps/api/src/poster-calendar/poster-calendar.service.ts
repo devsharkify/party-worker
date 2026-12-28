@@ -2,6 +2,14 @@ import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { PushService } from "../push/push.service";
 
+const IST_OFFSET_MS = 5.5 * 3600_000;
+const DAY_MS = 86_400_000;
+
+/** Midnight in India for the day that contains `now`. */
+export function istDayStart(now: Date): Date {
+  return new Date(Math.floor((now.getTime() + IST_OFFSET_MS) / DAY_MS) * DAY_MS - IST_OFFSET_MS);
+}
+
 @Injectable()
 export class PosterCalendarService {
   private readonly log = new Logger(PosterCalendarService.name);
@@ -13,9 +21,8 @@ export class PosterCalendarService {
 
   /** Called daily at 06:00 IST — pushes any unsent calendar events for today. */
   async sendToday(): Promise<{ found: number; sent: number }> {
-    const todayStart = new Date();
-    todayStart.setUTCHours(0, 0, 0, 0);
-    const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
+    const todayStart = istDayStart(new Date());
+    const tomorrowStart = new Date(todayStart.getTime() + DAY_MS);
 
     const events = await this.prisma.posterCalendar.findMany({
       where: { date: { gte: todayStart, lt: tomorrowStart }, sentAt: null },

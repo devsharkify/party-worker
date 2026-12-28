@@ -3,9 +3,10 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
 } from "@nestjs/common";
 import {
-  assignableRoles,
+  adminAssignableRoles, assignableRoles,
   childTypeOf,
   LEADER_ROLES,
   ORG_TYPE_LABEL,
@@ -21,6 +22,7 @@ import {
   type OrgUnitNode,
   type OrgUnitType,
   type Role,
+  DEFAULT_LANGUAGE,
 } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
@@ -37,6 +39,8 @@ const FIELD_LEADER: Role[] = [
 
 @Injectable()
 export class TeamService {
+  private readonly log = new Logger("TeamService");
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly org: OrgService,
@@ -115,7 +119,7 @@ export class TeamService {
         role: dto.role,
         orgUnitId: dto.orgUnitId,
         designation: dto.designation ?? null,
-        preferredLanguage: "te",
+        preferredLanguage: DEFAULT_LANGUAGE,
         tier: "karyakarta",
         recruitedById: actor.id,
         recruitedAt: new Date(),
@@ -134,6 +138,11 @@ export class TeamService {
     return { member: await this.toRow(user.id), recruiterPointsAwarded };
   }
 
+  /** Yourself, or someone whose role you are allowed to assign. */
+  private canEditMember(actor: AuthUser, member: { id: string; role: string }): boolean {
+    return member.id === actor.id || adminAssignableRoles(actor.role).includes(member.role as Role);
+  }
+
   /**
    * Bulk import (HQ/state admin only — enforced at the controller).
    * Each row: find the org unit by name (case-insensitive, any level),
@@ -146,7 +155,11 @@ export class TeamService {
     rows: ImportMemberRow[],
   ): Promise<ImportMembersResult> {
     const units = await this.prisma.orgUnit.findMany();
-    const byName = new Map(units.map((u) => [u.name.trim().toLowerCase(), u]));
+    const unitsByName = new Map<string, typeof units>();
+    for (const u of units) {
+      const key = u.name.trim().toLowerCase();
+      unitsByName.set(key, [...(unitsByName.get(key) ?? []), u]);
+    }
 
     const results: ImportRowResult[] = [];
     let created = 0;
@@ -158,8 +171,9 @@ export class TeamService {
       // Normalize phone: keep digits, accept 10-digit Indian numbers or full +91…
       const digits = row.phone.replace(/\D/g, "");
       const phone =
-        digits.length === 10 ? `+91${digits}` : digits.length === 12 && digits.startsWith("91") ? `+${digits}` : null;
-      const unit = byName.get(row.orgUnitName.trim().toLowerCase());
+        /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : /^91[6-9]\d{9}$/.test(digits) ? `+${digits}` : null;
+      const matches = unitsByName.get(row.orgUnitName.trim().toLowerCase()) ?? [];
+      const unit = matches[0];
 
       if (!phone) {
         results.push({ phone: row.phone, name, status: "failed", reason: "Invalid phone number" });
@@ -171,16 +185,37 @@ export class TeamService {
         failed++;
         continue;
       }
+      if (matches.length > 1) {
+        // Guessing would quietly file people in the wrong area.
+        const reason = `${matches.length} units are named "${row.orgUnitName}" — add this member from the unit's own page`;
+        results.push({ phone, name, status: "failed", reason });
+        failed++;
+        continue;
+      }
 
+      const designation = row.designation?.trim();
       try {
         const existing = await this.prisma.user.findUnique({ where: { phone } });
         if (existing) {
+          if (!this.canEditMember(actor, existing)) {
+            const reason = `You cannot change a ${existing.role.replace(/_/g, " ")}`;
+            results.push({ phone, name, status: "failed", reason });
+            failed++;
+            continue;
+          }
+          if (!roleFitsUnit(existing.role as Role, unit.type as OrgUnitType) && existing.orgUnitId !== unit.id) {
+            const reason = `Already a ${existing.role.replace(/_/g, " ")} — cannot be moved to a ${ORG_TYPE_LABEL[unit.type as OrgUnitType]}`;
+            results.push({ phone, name, status: "failed", reason });
+            failed++;
+            continue;
+          }
           await this.prisma.user.update({
             where: { id: existing.id },
             data: {
               name,
               orgUnitId: unit.id,
-              designation: row.designation?.trim() || null,
+              // A sheet without this column must not wipe existing designations.
+              ...(designation ? { designation } : {}),
             },
           });
           results.push({ phone, name, status: "updated" });
@@ -192,8 +227,8 @@ export class TeamService {
               phone,
               role: "worker",
               orgUnitId: unit.id,
-              designation: row.designation?.trim() || null,
-              preferredLanguage: "te",
+              designation: designation || null,
+              preferredLanguage: DEFAULT_LANGUAGE,
               tier: "karyakarta",
               recruitedById: actor.id,
               recruitedAt: new Date(),
@@ -203,7 +238,8 @@ export class TeamService {
           created++;
         }
       } catch (e) {
-        results.push({ phone, name, status: "failed", reason: (e as Error).message });
+        this.log.error(`Import row failed: ${(e as Error).message}`);
+        results.push({ phone, name, status: "failed", reason: "Could not save this row" });
         failed++;
       }
     }
@@ -223,6 +259,9 @@ export class TeamService {
     const member = await this.prisma.user.findUnique({ where: { id: memberId } });
     if (!member) throw new BadRequestException("Member not found.");
     await this.assertCanManageUnit(actor, member.orgUnitId);
+    if (!this.canEditMember(actor, member)) {
+      throw new ForbiddenException("You cannot change someone at or above your own level.");
+    }
     await this.prisma.user.update({
       where: { id: memberId },
       data: { designation: designation.trim() || null },

@@ -2,11 +2,16 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from "@nes
 import type { CaptionVariants, FeedItem, PersonalizedRenderInfo } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
-import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
+import { isOwnMedia, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 import type { DeviceTier } from "@pw/shared";
 import { overlayBannerOnVideo } from "./video-banner";
+import { getLeaderPhotoUrl } from "../creatives/leader-photo";
+import { toRenderTemplate } from "../creatives/templates.service";
 
 const NEW_WINDOW_MS = 48 * 3600_000;
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+const MAX_BANNER_BYTES = 10 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 30_000;
 
 @Injectable()
 export class FeedService {
@@ -32,12 +37,13 @@ export class FeedService {
       // Breaking items sorted first, then newest
       orderBy: [{ isBreaking: "desc" }, { publishedAt: "desc" }],
       take: 30,
-      include: { targetOrgUnit: { select: { name: true } } },
+      include: { targetOrgUnit: { select: { name: true } }, template: true },
     });
 
     const renders = await this.prisma.personalizedRender.findMany({
       where: { userId, creativeId: { in: creatives.map((c) => c.id) } },
     });
+    const leaderPhotoUrl = await getLeaderPhotoUrl(this.prisma, this.storage);
     const renderByCreative = new Map(renders.map((r) => [r.creativeId, r]));
 
     return creatives.map((c) => {
@@ -50,12 +56,14 @@ export class FeedService {
         sourceUrl: this.mediaUrl(c.sourceKey),
         thumbnailUrl: c.thumbnailKey ? this.mediaUrl(c.thumbnailKey) : null,
         templateId: c.templateId,
+        template: c.template ? toRenderTemplate(c.template, this.storage) : null,
         captionVariants: (c.captionVariants ?? {}) as CaptionVariants,
         aiLabeled: c.aiLabeled,
         mcmcCertified: c.mcmcCertified,
         publishedAt,
         personalizedUrl: render?.cachedUrl ?? null,
         personalizedVideoUrl: render?.cachedVideoUrl ?? null,
+        leaderPhotoUrl,
         videoDurationSec: c.videoDurationSec ?? null,
         isNew: Date.now() - new Date(publishedAt).getTime() < NEW_WINDOW_MS,
         isBreaking: c.isBreaking,
@@ -74,18 +82,28 @@ export class FeedService {
   async reportRender(
     userId: string,
     creativeId: string,
-    input: { deviceTier: DeviceTier; dataUrl?: string; videoDataUrl?: string; usedServerFallback: boolean },
+    input: {
+      deviceTier: DeviceTier;
+      dataUrl?: string;
+      videoDataUrl?: string;
+      videoKey?: string;
+      usedServerFallback: boolean;
+    },
   ): Promise<PersonalizedRenderInfo> {
+    // Checked first: creativeId becomes part of a storage path below.
+    await this.publishedCreative(creativeId);
+    // The file keeps its name, so the address must change or phones keep showing the old one.
+    const version = `?v=${Date.now()}`;
     let cachedUrl: string | null = null;
     let cachedVideoUrl: string | null = null;
 
     if (input.dataUrl) {
-      const m = /^data:(image\/[a-z]+);base64,(.+)$/i.exec(input.dataUrl);
+      const m = /^data:(image\/(?:png|jpe?g|webp));base64,(.+)$/i.exec(input.dataUrl);
       if (m) {
         const buffer = Buffer.from(m[2]!, "base64");
         const ext = m[1]!.split("/")[1] ?? "png";
         const { url } = await this.storage.put(`renders/${userId}/${creativeId}.${ext}`, buffer, m[1]!);
-        cachedUrl = url;
+        cachedUrl = `${url}${version}`;
       }
     }
 
@@ -96,8 +114,14 @@ export class FeedService {
         // normalise mime to a safe file extension (webm or mp4)
         const ext = m[1]!.includes("mp4") ? "mp4" : "webm";
         const { url } = await this.storage.put(`renders/${userId}/${creativeId}_video.${ext}`, buffer, `video/${ext}`);
-        cachedVideoUrl = url;
+        cachedVideoUrl = `${url}${version}`;
       }
+    }
+
+    // Longer clips come through /uploads, which also converts them to MP4.
+    if (input.videoKey) {
+      if (!isOwnMedia(this.storage, input.videoKey)) throw new BadRequestException("Upload the video in the app first.");
+      cachedVideoUrl = this.mediaUrl(input.videoKey);
     }
 
     const render = await this.prisma.personalizedRender.upsert({
@@ -112,7 +136,8 @@ export class FeedService {
       },
       update: {
         deviceTier: input.deviceTier,
-        ...(cachedUrl ? { cachedUrl } : {}),
+        // The device could not make the new poster: share HQ's original, not an older design.
+        ...(cachedUrl || (input.usedServerFallback && !cachedVideoUrl) ? { cachedUrl } : {}),
         ...(cachedVideoUrl ? { cachedVideoUrl } : {}),
         usedServerFallback: input.usedServerFallback,
       },
@@ -137,13 +162,15 @@ export class FeedService {
     creativeId: string,
     bannerKey: string,
   ): Promise<{ videoUrl: string }> {
-    const creative = await this.prisma.creative.findUnique({ where: { id: creativeId } });
-    if (!creative) throw new NotFoundException("Creative not found.");
+    const creative = await this.publishedCreative(creativeId);
+    if (!isOwnMedia(this.storage, bannerKey)) {
+      throw new BadRequestException("Upload the banner in the app first.");
+    }
     if (creative.type !== "video") throw new BadRequestException("Creative is not a video.");
 
     const [videoBuf, bannerBuf] = await Promise.all([
-      this.fetchBuffer(this.mediaUrl(creative.sourceKey)),
-      this.fetchBuffer(this.mediaUrl(bannerKey)),
+      this.fetchBuffer(this.mediaUrl(creative.sourceKey), MAX_VIDEO_BYTES),
+      this.fetchBuffer(this.mediaUrl(bannerKey), MAX_BANNER_BYTES),
     ]);
 
     const outBuf = await overlayBannerOnVideo(videoBuf, bannerBuf);
@@ -161,10 +188,26 @@ export class FeedService {
     return { videoUrl: url };
   }
 
-  private async fetchBuffer(url: string): Promise<Buffer> {
-    const res = await fetch(url);
+  private async publishedCreative(creativeId: string) {
+    const creative = await this.prisma.creative.findUnique({ where: { id: creativeId } });
+    if (!creative || !creative.published) throw new NotFoundException("Creative not found.");
+    return creative;
+  }
+
+  private async fetchBuffer(url: string, maxBytes: number): Promise<Buffer> {
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    } catch {
+      throw new BadRequestException("Could not fetch media. Please try again.");
+    }
     if (!res.ok) throw new BadRequestException(`Could not fetch media (${res.status}).`);
-    return Buffer.from(await res.arrayBuffer());
+    if (Number(res.headers.get("content-length") ?? 0) > maxBytes) {
+      throw new BadRequestException("Media file is too large.");
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) throw new BadRequestException("Media file is too large.");
+    return buf;
   }
 
   async getMyRenders(userId: string) {

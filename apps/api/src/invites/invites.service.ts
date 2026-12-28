@@ -6,15 +6,12 @@ import {
   Inject,
   Injectable,
 } from "@nestjs/common";
-import { assignableRoles, roleFitsUnit, type Role } from "@pw/shared";
+import { assignableRoles, DEFAULT_LANGUAGE, roleFitsUnit, SCORING, type Role } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
 import { ScoringService } from "../scoring/scoring.service";
 import { APP_ENV, type Env } from "../config/env";
 import type { AuthUser } from "../auth/auth.types";
-
-/** Points awarded to the inviter when a recruit accepts and joins. */
-const RECRUIT_INITIAL = 25;
 
 /** Invite links live for two weeks from creation. */
 const EXPIRY_DAYS = 14;
@@ -61,14 +58,13 @@ export class InvitesService {
     return role === "hq_admin" || role === "state_admin";
   }
 
-  /** Normalize a 10-digit or +91… phone to canonical +91XXXXXXXXXX. */
+  /** Normalize a 10-digit or +91… mobile to canonical +91XXXXXXXXXX. */
   private normalizePhone(raw: string): string {
-    const digits = raw.replace(/\D/g, "");
-    const last10 = digits.slice(-10);
-    if (last10.length !== 10) {
+    const match = /^(?:\+?91|0)?([6-9]\d{9})$/.exec(raw.replace(/[\s()-]/g, ""));
+    if (!match) {
       throw new BadRequestException("A valid 10-digit phone number is required.");
     }
-    return `+91${last10}`;
+    return `+91${match[1]}`;
   }
 
   /** hq/state admins may invite anywhere; leaders only within their own subtree + assignable, fitting roles. */
@@ -82,9 +78,9 @@ export class InvitesService {
       if (!subtree.includes(orgUnitId)) {
         throw new ForbiddenException("You can only invite into units within your own area.");
       }
-      if (!assignableRoles(actor.role).includes(role)) {
-        throw new ForbiddenException(`You are not allowed to assign the ${role} role.`);
-      }
+    }
+    if (!assignableRoles(actor.role).includes(role)) {
+      throw new ForbiddenException(`You are not allowed to assign the ${role} role.`);
     }
   }
 
@@ -143,28 +139,42 @@ export class InvitesService {
     if (existing) throw new ConflictException("That phone number is already registered.");
 
     const now = new Date();
-    const newUser = await this.prisma.user.create({
-      data: {
-        name,
-        phone: normalizedPhone,
-        role: invite.role,
-        orgUnitId: invite.orgUnitId,
-        recruitedById: invite.createdById,
-        recruitedAt: now,
-        preferredLanguage: "te",
-        tier: "karyakarta",
-      },
+    // One transaction: if somebody else used the link first, the new account is
+    // rolled back, so a single-use link can never create two members.
+    const newUser = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name,
+          phone: normalizedPhone,
+          role: invite.role,
+          orgUnitId: invite.orgUnitId,
+          recruitedById: invite.createdById,
+          recruitedAt: now,
+          preferredLanguage: DEFAULT_LANGUAGE,
+          tier: "karyakarta",
+        },
+      });
+      const claimed = await tx.inviteLink.updateMany({
+        where: { id: invite.id, acceptedById: null },
+        data: { acceptedById: created.id, acceptedAt: now },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException("This invite link has already been used.");
+      }
+      return created;
     });
 
-    await this.prisma.inviteLink.update({
-      where: { id: invite.id },
-      data: { acceptedById: newUser.id, acceptedAt: now },
+    // Only field leaders compete for points; HQ/state invite administratively.
+    const inviter = await this.prisma.user.findUnique({
+      where: { id: invite.createdById },
+      select: { role: true },
     });
-
-    await this.scoring.award(invite.createdById, "recruit_initial", RECRUIT_INITIAL, {
-      recruitedUserId: newUser.id,
-      viaInvite: true,
-    });
+    if (inviter && LEADER_ROLES.includes(inviter.role as Role)) {
+      await this.scoring.award(invite.createdById, "recruit_initial", SCORING.RECRUIT_INITIAL, {
+        recruitedUserId: newUser.id,
+        viaInvite: true,
+      });
+    }
 
     return { ok: true, name: newUser.name };
   }

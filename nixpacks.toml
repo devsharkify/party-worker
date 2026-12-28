@@ -6,10 +6,10 @@ cmds = ["pnpm install --frozen-lockfile"]
 
 [phases.build]
 cmds = [
-  "pnpm --filter @pw/shared build 2>/dev/null || true",
-  "pnpm --filter @pw/api build",
-  "pnpm --filter @pw/api exec prisma generate"
+  "pnpm --filter @pw/shared build",
+  "pnpm --filter @pw/api exec prisma generate",
+  "pnpm --filter @pw/api build"
 ]
 
 [start]
-cmd = "pnpm --filter @pw/api exec prisma db push --skip-generate && node apps/api/dist/main.js"
+cmd = "pnpm --filter @pw/api exec prisma db push --skip-generate && node apps/api/dist/src/main.js"

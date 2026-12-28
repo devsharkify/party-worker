@@ -19,9 +19,22 @@ void AsyncStorage.getItem(LANG_KEY).then((saved) => {
   }
 });
 
+/** The language picked on this phone, or null when nobody has picked one yet. */
+export function getChosenLanguage(): Promise<string | null> {
+  return AsyncStorage.getItem(LANG_KEY);
+}
+
 export async function setLanguage(lang: string): Promise<void> {
-  await i18n.changeLanguage(lang);
+  // Stored first: LanguageSync reads it as soon as the language changes.
   await AsyncStorage.setItem(LANG_KEY, lang);
+  await i18n.changeLanguage(lang);
+}
+
+// Screen readers and browser translation go by the page language.
+if (typeof document !== "undefined") {
+  i18n.on("languageChanged", (lang) => {
+    document.documentElement.lang = lang;
+  });
 }
 
 export default i18n;

@@ -125,23 +125,36 @@ describe("AuthService.verifyOtp", () => {
     const prisma = {
       otpChallenge: {
         findFirst: vi.fn().mockResolvedValue({ id: "c1", codeHash: sha256("111111"), attempts: 1 }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const svc = new AuthService(prisma as any, makeJwt() as any, makeOtp() as any, baseEnv);
 
     await expect(svc.verifyOtp(phone, "999999")).rejects.toThrow(/Incorrect OTP/i);
-    expect(prisma.otpChallenge.update).toHaveBeenCalledWith({
-      where: { id: "c1" },
-      data: { attempts: { increment: 1 } },
-    });
+    expect(prisma.otpChallenge.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { attempts: { increment: 1 } } }),
+    );
+  });
+
+  it("a correct code is refused when a parallel guess already used the last attempt", async () => {
+    const prisma = {
+      otpChallenge: {
+        findFirst: vi.fn().mockResolvedValue({ id: "c1", codeHash: sha256("123456"), attempts: 4 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      user: { findUnique: vi.fn() },
+    };
+    const svc = new AuthService(prisma as any, makeJwt() as any, makeOtp() as any, baseEnv);
+
+    await expect(svc.verifyOtp(phone, "123456")).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
   it("correct code but unknown user: consumes challenge then throws NotFound", async () => {
     const prisma = {
       otpChallenge: {
         findFirst: vi.fn().mockResolvedValue({ id: "c1", codeHash: sha256("123456"), attempts: 0 }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       user: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn() },
     };
@@ -149,17 +162,16 @@ describe("AuthService.verifyOtp", () => {
 
     await expect(svc.verifyOtp(phone, "123456")).rejects.toBeInstanceOf(NotFoundException);
     // challenge was consumed before the user lookup
-    expect(prisma.otpChallenge.update).toHaveBeenCalledWith({
-      where: { id: "c1" },
-      data: { consumed: true },
-    });
+    expect(prisma.otpChallenge.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { consumed: true } }),
+    );
   });
 
   it("correct code + known user: consumes challenge, touches lastActiveAt, returns tokens", async () => {
     const prisma = {
       otpChallenge: {
         findFirst: vi.fn().mockResolvedValue({ id: "c1", codeHash: sha256("123456"), attempts: 0 }),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       user: {
         findUnique: vi.fn().mockResolvedValue({ id: "u1", role: "worker", phone }),

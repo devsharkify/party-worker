@@ -2,11 +2,15 @@
   "name": "pw-redirect",
   "main": "src/worker.ts",
   "compatibility_date": "2024-05-24",
+  // CF_WEBHOOK_SECRET is a Worker secret, never a var. Set the same value as the API's:
+  //   wrangler secret put CF_WEBHOOK_SECRET
+  // For local `wrangler dev`, put CF_WEBHOOK_SECRET=dev-secret in .dev.vars.
   "vars": {
-    "API_BASE_URL": "https://your-api.example.com",
-    "CF_WEBHOOK_SECRET": "dev-secret"
-  },
-  "routes": [
-    { "pattern": "links.yourparty.com/r/*", "zone_name": "yourparty.com" }
-  ]
+    "API_BASE_URL": "https://mytrs-api-production.up.railway.app"
+  }
+  // Add the real links domain before serving from it (and point the API's
+  // PUBLIC_LINK_BASE at the same host). Optionally add a SITE_URL var.
+  // "routes": [
+  //   { "pattern": "links.<your-domain>/r/*", "zone_name": "<your-domain>" }
+  // ]
 }
