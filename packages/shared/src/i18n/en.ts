@@ -120,8 +120,6 @@ export const en = {
     noAttendance: "No one has checked in yet.",
   },
   onboarding: {
-    welcomeTaglineTe: "మీ సేవ, మన విజయం",
-    welcomeTaglineEn: "Your Service, Our Victory",
     getStarted: "Get Started",
     setupProfileTitle: "Set Up Your Profile",
     setupProfileTitleTe: "మీ ప్రొఫైల్ సెటప్ చేయండి",

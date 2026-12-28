@@ -255,7 +255,8 @@ export default function Personalize() {
       {isVideo ? (
         <VideoPlayer
           sourceUrl={videoReady ?? item.sourceUrl}
-          thumbnailUrl={item.thumbnailUrl}
+          // The finished clip shows its own first picture, with the worker's name on it.
+          thumbnailUrl={videoReady ? null : item.thumbnailUrl}
           photoUrl={user?.photoUrl}
           leaderPhotoUrl={item.leaderPhotoUrl}
           template={template}

@@ -122,8 +122,6 @@ export const te: Catalog = {
     noAttendance: "ఇంకా ఎవరూ చెక్-ఇన్ చేయలేదు.",
   },
   onboarding: {
-    welcomeTaglineTe: "మీ సేవ, మన విజయం",
-    welcomeTaglineEn: "Your Service, Our Victory",
     getStarted: "ప్రారంభించండి",
     setupProfileTitle: "Set Up Your Profile",
     setupProfileTitleTe: "మీ ప్రొఫైల్ సెటప్ చేయండి",

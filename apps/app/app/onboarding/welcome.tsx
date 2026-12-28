@@ -7,8 +7,7 @@ import { TRSLogo } from "../../src/components/TRSLogo";
 import { colors, fontFamily, lh, radius } from "../../src/theme";
 
 export default function Welcome() {
-  const { t, i18n } = useTranslation();
-  const te = i18n.language === "te";
+  const { t } = useTranslation();
   const router = useRouter();
 
   return (
@@ -20,8 +19,6 @@ export default function Welcome() {
             <TRSLogo size={120} showBanner borderRadius={10} />
           </View>
           <Text style={st.appName}>myTRS</Text>
-          <Text style={st.taglineMain}>{t(te ? "onboarding.welcomeTaglineTe" : "onboarding.welcomeTaglineEn")}</Text>
-          <Text style={st.taglineOther}>{t(te ? "onboarding.welcomeTaglineEn" : "onboarding.welcomeTaglineTe")}</Text>
         </View>
 
         <View style={st.bottom}>
@@ -64,16 +61,7 @@ const st = StyleSheet.create({
     shadowOffset: { width: 0, height: 5 },
     elevation: 8,
   },
-  appName: { fontSize: 20, fontWeight: "600", color: colors.textMutedOnDark, fontFamily, lineHeight: lh(20) },
-  taglineMain: {
-    fontSize: 38,
-    fontWeight: "700",
-    color: colors.textOnDark,
-    textAlign: "center",
-    fontFamily,
-    lineHeight: lh(38),
-  },
-  taglineOther: { fontSize: 17, color: colors.textMutedOnDark, textAlign: "center", fontFamily, lineHeight: lh(17) },
+  appName: { fontSize: 38, fontWeight: "700", color: colors.textOnDark, fontFamily, lineHeight: lh(38) },
   start: { height: 56, borderRadius: radius.md, alignItems: "center", justifyContent: "center", backgroundColor: colors.gold },
   startText: { fontSize: 18, fontWeight: "700", color: colors.primaryDark, fontFamily, lineHeight: lh(18) },
   bottom: {

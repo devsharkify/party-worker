@@ -19,6 +19,9 @@ export async function compositeVideoWithDesign(): Promise<string> {
 }
 
 const LOAD_TIMEOUT_MS = 20_000;
+/** A slow phone can need seconds for the first picture; a browser that cannot tell us gets a short wait. */
+const FIRST_PICTURE_LIMIT_MS = 5_000;
+const FIRST_PICTURE_GUESS_MS = 500;
 /** No new frame for this long means the video or the tab has stopped. */
 const STALL_MS = 15_000;
 const MIN_BYTES = 1024;
@@ -96,11 +99,16 @@ export async function captureVideoComposite(input: VideoCompositeInput): Promise
       drawMedia(ctx, template, { source, width: source.videoWidth, height: source.videoHeight });
       ctx.drawImage(overlay, 0, 0);
     };
+    const firstPicture = nextPicture(video);
+    await startPlaying(video);
+    await firstPicture;
+    if (signal?.aborted) throw new Error("Cancelled.");
+    // Recording earlier would start on a black window, which becomes the cover in WhatsApp.
+    // The clip ran on while we waited, so go back or the first words are lost.
+    await backToStart(video);
     drawFrame(video);
     recorder.start(250);
-    await video.play().catch(() => {
-      throw new Error("Your browser stopped the video from starting. Please tap again.");
-    });
+    await startPlaying(video);
     await playThrough(video, length, drawFrame, { signal, onProgress });
     video.pause();
     recorder.stop();
@@ -115,6 +123,30 @@ export async function captureVideoComposite(input: VideoCompositeInput): Promise
     video?.remove();
     void audio.close();
   }
+}
+
+/** Resolves when the video shows its next picture; older browsers simply wait a moment. */
+function nextPicture(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve) => {
+    const canTell = "requestVideoFrameCallback" in video;
+    if (canTell) video.requestVideoFrameCallback(() => resolve());
+    setTimeout(resolve, canTell ? FIRST_PICTURE_LIMIT_MS : FIRST_PICTURE_GUESS_MS);
+  });
+}
+
+async function startPlaying(video: HTMLVideoElement): Promise<void> {
+  await video.play().catch(() => {
+    throw new Error("Your browser stopped the video from starting. Please tap again.");
+  });
+}
+
+function backToStart(video: HTMLVideoElement): Promise<void> {
+  video.pause();
+  return new Promise((resolve) => {
+    video.addEventListener("seeked", () => resolve(), { once: true });
+    setTimeout(resolve, FIRST_PICTURE_LIMIT_MS);
+    video.currentTime = 0;
+  });
 }
 
 function playThrough(

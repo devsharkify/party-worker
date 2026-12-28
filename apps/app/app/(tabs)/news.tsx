@@ -1,6 +1,5 @@
 import { useTabBarSpace } from "../../src/components/GlassTabBar";
 import {
-  Dimensions,
   FlatList,
   Linking,
   Platform,
@@ -12,34 +11,15 @@ import {
   Text,
   View,
 } from "react-native";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import { Feather } from "@expo/vector-icons";
-import { RemoteImage } from "../../src/components/RemoteImage";
+import { NewsRow, type NewsItem } from "../../src/components/NewsRow";
 import { useApi } from "../../src/hooks";
 import { useAuth } from "../../src/auth/auth-context";
-import { colors, fontFamily, lh, radius, shadow } from "../../src/theme";
+import { colors, fontFamily, lh, radius } from "../../src/theme";
 import { API_URL } from "../../src/config";
-
-const SCREEN_W = Dimensions.get("window").width;
-const CARD_W = Math.min(SCREEN_W, 480);
-const WEB_SNAP = Platform.OS === "web" ? ({ scrollSnapType: "x mandatory" } as object) : null;
-const WEB_SNAP_ITEM = Platform.OS === "web" ? ({ scrollSnapAlign: "start" } as object) : null;
-const EDGE = 16;
-const IMG_W = CARD_W - EDGE * 2;
-
-type NewsItem = {
-  id: string;
-  handle: string;
-  title: string;
-  body: string;
-  imageUrl: string | null;
-  sourceUrl: string | null;
-  publishedAt: string;
-  isBreaking: boolean;
-  shareCount: number;
-};
 
 type PollResult = {
   id: string;
@@ -129,13 +109,6 @@ function PollCard({ poll, onVoted }: { poll: PollListItem; onVoted: (result: Pol
   );
 }
 
-function timeAgo(iso: string): string {
-  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
 /** Open the installed app, else its website. canOpenURL is not used because
  *  Android 11+ answers false for schemes missing from the manifest queries. */
 async function openApp(appUrl: string, webUrl: string): Promise<void> {
@@ -162,6 +135,7 @@ function ShareSheet({
   onClose: () => void;
   onShareDone: () => void;
 }) {
+  const tabSpace = useTabBarSpace();
   const te = useTe();
   const summary = item.body.length > 220 ? `${item.body.slice(0, 220).trimEnd()}…` : item.body;
   const cardUrl = `${API_URL}/news/${item.id}/card`;
@@ -206,7 +180,8 @@ function ShareSheet({
 
   return (
     <Pressable style={st.sheetOverlay} onPress={onClose}>
-      <Pressable style={st.sheet} onPress={() => {}}>
+      {/* The tab bar floats over the page, so the buttons must sit above it. */}
+      <Pressable style={[st.sheet, { paddingBottom: tabSpace }]} onPress={() => {}}>
         <View style={st.sheetHandle} />
         <Text style={st.sheetTitle}>{te ? "షేర్ చేయండి" : "Share"}</Text>
 
@@ -244,77 +219,6 @@ function ShareSheet({
   );
 }
 
-function NewsCard({
-  item,
-  index,
-  total,
-  onShare,
-}: {
-  item: NewsItem;
-  index: number;
-  total: number;
-  onShare: (item: NewsItem) => void;
-}) {
-  const te = useTe();
-  return (
-    <View style={[st.card, { width: IMG_W }]}>
-      {item.isBreaking ? (
-        <View style={st.breakingBanner}>
-          <Text style={st.breakingText}>{te ? "బ్రేకింగ్" : "BREAKING"}</Text>
-        </View>
-      ) : null}
-      {item.imageUrl && (
-        <RemoteImage uri={item.imageUrl} width={IMG_W} height={220} />
-      )}
-
-      <View style={st.cardBody}>
-        {/* Handle + time */}
-        <View style={st.cardMeta}>
-          <View style={st.handlePill}>
-            <Feather name="at-sign" size={11} color={colors.primary} />
-            <Text style={st.handleText}>
-              {item.handle.replace(/^@/, "")}
-            </Text>
-          </View>
-          <Text style={st.timeText}>{timeAgo(item.publishedAt)}</Text>
-        </View>
-
-        <Text style={st.cardTitle} numberOfLines={3}>
-          {item.title}
-        </Text>
-        <Text style={st.cardBody2} numberOfLines={5}>
-          {item.body}
-        </Text>
-
-        {/* Footer */}
-        <View style={st.cardFooter}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text style={st.paginationText}>{index + 1} / {total}</Text>
-            {item.sourceUrl ? (
-              <Pressable
-                onPress={() => Linking.openURL(item.sourceUrl!).catch(() => undefined)}
-                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-              >
-                <View style={st.readOriginalBtn}>
-                  <Feather name="external-link" size={11} color={colors.primary} />
-                  <Text style={st.readOriginalText}>{te ? "మూలం" : "Source"}</Text>
-                </View>
-              </Pressable>
-            ) : null}
-          </View>
-          <Pressable
-            style={({ pressed }) => [st.shareBtn, pressed && { opacity: 0.8 }]}
-            onPress={() => onShare(item)}
-          >
-            <Feather name="share-2" size={15} color="#fff" />
-            <Text style={st.shareBtnText}>{te ? "షేర్ చేయండి" : "Share"}</Text>
-          </Pressable>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 export default function News() {
   const tabSpace = useTabBarSpace();
   const te = useTe();
@@ -323,39 +227,23 @@ export default function News() {
   const polls = useApi<PollListItem[]>("/polls");
   const { api } = useAuth();
   const [shareItem, setShareItem] = useState<NewsItem | null>(null);
-  const flatRef = useRef<FlatList>(null);
-  const [currentIndex, setCurrentIndex] = useState(0);
 
   function handleShareDone(itemId: string) {
     void api(`/news/${itemId}/share`, { method: "POST" }).catch(() => undefined);
   }
 
   const items = data ?? [];
-
-  function goNext() {
-    if (currentIndex < items.length - 1) {
-      flatRef.current?.scrollToIndex({ index: currentIndex + 1, animated: true });
-    }
-  }
-  function goPrev() {
-    if (currentIndex > 0) {
-      flatRef.current?.scrollToIndex({ index: currentIndex - 1, animated: true });
-    }
-  }
+  const openPolls = polls.data ?? [];
 
   return (
     <View style={st.fill}>
       {loading && !data && (
         <View style={st.skeletonWrap}>
-          {[0, 1].map((i) => (
-            <View key={i} style={[st.card, st.skeletonCard, { width: IMG_W }]}>
-              <View style={st.skeletonImg} />
-              <View style={st.skeletonBody}>
-                <View style={[st.skeletonLine, { width: "40%", height: 12 }]} />
-                <View style={[st.skeletonLine, { width: "90%", height: 20, marginTop: 12 }]} />
-                <View style={[st.skeletonLine, { width: "80%", height: 14, marginTop: 8 }]} />
-                <View style={[st.skeletonLine, { width: "70%", height: 14, marginTop: 6 }]} />
-              </View>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <View key={i} style={st.skeletonRow}>
+              <View style={[st.skeletonLine, { width: "35%", height: 12 }]} />
+              <View style={[st.skeletonLine, { width: "95%", height: 16, marginTop: 10 }]} />
+              <View style={[st.skeletonLine, { width: "70%", height: 16, marginTop: 8 }]} />
             </View>
           ))}
         </View>
@@ -372,115 +260,24 @@ export default function News() {
         </View>
       )}
 
-      <ScrollView
+      <FlatList
+        data={items}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <NewsRow item={item} isTelugu={te} onShare={setShareItem} />}
         contentContainerStyle={{ paddingBottom: tabSpace }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
-      >
-      {items.length > 0 && (
-        <>
-          {/* Prev / Next: above the stories, whose height varies, so it never ends up under the tab bar */}
-          <View style={st.navRow}>
-            <Pressable
-              style={({ pressed }) => [st.navBtn, currentIndex === 0 && st.navBtnDisabled, pressed && { opacity: 0.75 }]}
-              onPress={goPrev}
-              disabled={currentIndex === 0}
-            >
-              <Feather
-                name="chevron-left"
-                size={20}
-                color={currentIndex === 0 ? colors.textMuted : colors.primary}
-              />
-              <Text
-                style={[
-                  st.navBtnText,
-                  currentIndex === 0 && { color: colors.textMuted },
-                ]}
-              >
-                {te ? "మునుపటి" : "Previous"}
-              </Text>
-            </Pressable>
-
-            {/* Dots */}
-            <View style={st.dots}>
-              {items.slice(0, 8).map((_, i) => (
-                <View
-                  key={i}
-                  style={[st.dot, i === currentIndex && st.dotActive]}
-                />
+        ListFooterComponent={openPolls.length > 0 ? (
+          <View style={st.pollsSection}>
+            <Text style={st.pollsSectionTitle}>{te ? "మీ అభిప్రాయం" : "Your opinion"}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
+              {openPolls.map((p) => (
+                <PollCard key={p.id} poll={p} onVoted={() => polls.reload()} />
               ))}
-              {items.length > 8 && (
-                <Text style={st.dotMore}>+{items.length - 8}</Text>
-              )}
-            </View>
-
-            <Pressable
-              style={({ pressed }) => [
-                st.navBtn,
-                currentIndex === items.length - 1 && st.navBtnDisabled,
-                pressed && { opacity: 0.75 },
-              ]}
-              onPress={goNext}
-              disabled={currentIndex === items.length - 1}
-            >
-              <Text
-                style={[
-                  st.navBtnText,
-                  currentIndex === items.length - 1 && { color: colors.textMuted },
-                ]}
-              >
-                {te ? "తర్వాత" : "Next"}
-              </Text>
-              <Feather
-                name="chevron-right"
-                size={20}
-                color={
-                  currentIndex === items.length - 1 ? colors.textMuted : colors.primary
-                }
-              />
-            </Pressable>
+            </ScrollView>
           </View>
-
-          <FlatList
-            ref={flatRef}
-            data={items}
-            keyExtractor={(item) => item.id}
-            horizontal
-            // In browsers the built-in paging snaps every swipe back to the first story.
-            pagingEnabled={Platform.OS !== "web"}
-            showsHorizontalScrollIndicator={false}
-            style={[{ flexGrow: 0, marginTop: 6 }, WEB_SNAP]}
-            snapToInterval={CARD_W}
-            decelerationRate="fast"
-            bounces={false}
-            // Browsers never report the end of a swipe, so follow the position itself.
-            scrollEventThrottle={16}
-            onScroll={(e) => {
-              const idx = Math.round(e.nativeEvent.contentOffset.x / CARD_W);
-              setCurrentIndex(idx);
-            }}
-            renderItem={({ item, index }) => (
-              <View style={WEB_SNAP_ITEM}>
-                <NewsCard item={item} index={index} total={items.length} onShare={setShareItem} />
-              </View>
-            )}
-          />
-        </>
-      )}
-
-      {/* Active Polls */}
-      {(polls.data ?? []).length > 0 && (
-        <View style={st.pollsSection}>
-          <Text style={st.pollsSectionTitle}>{te ? "మీ అభిప్రాయం" : "Your opinion"}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
-            {(polls.data ?? []).map((p) => (
-              <PollCard key={p.id} poll={p} onVoted={() => polls.reload()} />
-            ))}
-          </ScrollView>
-        </View>
-      )}
-
-      </ScrollView>
+        ) : null}
+      />
 
       {shareItem && (
         <ShareSheet
@@ -496,122 +293,9 @@ export default function News() {
 const st = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.bg },
 
-  breakingBanner: {
-    backgroundColor: "#DC2626",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  breakingText: { color: "#fff", fontSize: 12, fontWeight: "700", fontFamily, lineHeight: lh(12), letterSpacing: 0.5 },
-
-  // Card
-  card: {
-    alignSelf: "flex-start",
-    maxHeight: "100%",
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: "hidden",
-    marginHorizontal: EDGE,
-  },
-  cardBody: { padding: 20 },
-  cardMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-  handlePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: colors.primarySoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  handleText: { fontSize: 12, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(12) },
-  timeText: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
-  cardTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: colors.text,
-    lineHeight: lh(22),
-    marginBottom: 10,
-    fontFamily,
-  },
-  cardBody2: { fontSize: 16, color: colors.textMuted, lineHeight: 24, fontFamily },
-  cardFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  paginationText: { fontSize: 12, color: colors.textMuted, fontFamily, lineHeight: lh(12) },
-  readOriginalBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    borderWidth: 1,
-    borderColor: colors.primary + "55",
-    borderRadius: radius.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  readOriginalText: { fontSize: 12, color: colors.primary, fontFamily, lineHeight: lh(12) },
-  shareBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-  },
-  shareBtnText: { fontSize: 13, fontWeight: "700", color: "#fff", fontFamily, lineHeight: lh(13) },
-
-  // Navigation
-  navRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  navBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    height: 44,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  navBtnDisabled: { opacity: 0.5 },
-  navBtnText: { fontSize: 14, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(13) },
-  dots: { flexDirection: "row", alignItems: "center", gap: 5 },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#C9CEDA",
-  },
-  dotActive: { backgroundColor: colors.primary, width: 18 },
-  dotMore: { fontSize: 12, color: colors.textMuted, marginLeft: 2, fontFamily, lineHeight: lh(12) },
-
   // Skeleton
-  skeletonWrap: { flex: 1, alignItems: "center", paddingTop: 8 },
-  skeletonCard: { marginBottom: 0 },
-  skeletonImg: { width: IMG_W, height: 220, backgroundColor: colors.skeleton },
-  skeletonBody: { padding: 16 },
+  skeletonWrap: { paddingHorizontal: 16 },
+  skeletonRow: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
   skeletonLine: { backgroundColor: colors.skeleton, borderRadius: 4 },
 
   // Error
@@ -647,7 +331,6 @@ const st = StyleSheet.create({
     backgroundColor: colors.card,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    paddingBottom: 32,
     paddingTop: 12,
     paddingHorizontal: 16,
   },

@@ -84,8 +84,8 @@ const CLASSIC_TEMPLATE: TemplatePreset = {
   ),
 };
 
-/** The look of every post without a design of its own. */
-export const DEFAULT_TEMPLATE: TemplatePreset = {
+/** News card with the leader beside the worker's name. */
+const NEWS_REEL_LEADER_TEMPLATE: TemplatePreset = {
   id: "news-reel-leader",
   name: "News reel with leader",
   nameTe: "నాయకురాలితో న్యూస్ రీల్",
@@ -101,8 +101,8 @@ export const DEFAULT_TEMPLATE: TemplatePreset = {
   ),
 };
 
-/** Telugu political flex banner. */
-const FLEX_BLUE_TEMPLATE: TemplatePreset = {
+/** The look of every post without a design of its own: a Telugu political flex banner under the full video. */
+export const DEFAULT_TEMPLATE: TemplatePreset = {
   id: "flex-blue",
   name: "Leader flex, blue",
   nameTe: "నాయకురాలి ఫ్లెక్స్ (నీలం)",
@@ -124,6 +124,7 @@ const FLEX_BLUE_TEMPLATE: TemplatePreset = {
 /** Ready-made starting points for the designer. */
 export const TEMPLATE_PRESETS: readonly TemplatePreset[] = [
   DEFAULT_TEMPLATE,
+  NEWS_REEL_LEADER_TEMPLATE,
   {
     id: "news-reel",
     name: "News reel",
@@ -137,7 +138,6 @@ export const TEMPLATE_PRESETS: readonly TemplatePreset[] = [
       { kind: "designation", x: 0.06, y: 0.874, w: 0.88, h: 0.036, fontSize: 44, color: WHITE, align: "center", bold: true, shadow: true },
     ),
   },
-  FLEX_BLUE_TEMPLATE,
   {
     id: "flex-gold",
     name: "Leader flex, gold",

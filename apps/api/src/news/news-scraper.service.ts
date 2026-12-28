@@ -7,6 +7,8 @@ interface RssItem {
   description: string;
   pubDate: string | null;
   imageUrl: string | null;
+  /** The news channel or paper, when the feed names it. */
+  publisher: string | null;
 }
 
 interface NewsSource {
@@ -15,31 +17,17 @@ interface NewsSource {
   maxItems: number;
 }
 
-const SOURCES: NewsSource[] = [
-  // Kalvakuntla Kavitha — direct coverage of TRS president and MLC
-  {
-    handle: "@KavithaTRS",
-    rssUrl: "https://news.google.com/rss/search?q=%22Kalvakuntla+Kavitha%22&hl=en-IN&gl=IN&ceid=IN:en",
-    maxItems: 10,
-  },
-  // Telangana Rakshana Samithi organisation news
-  {
-    handle: "@TelanganaRakshana",
-    rssUrl: "https://news.google.com/rss/search?q=%22Telangana+Rakshana+Samithi%22+OR+%22TRS+Kavitha%22&hl=en-IN&gl=IN&ceid=IN:en",
-    maxItems: 8,
-  },
-  // Kavitha's campaigns — Delhi liquor case, women rights, Telangana culture
-  {
-    handle: "@KavithaCampaigns",
-    rssUrl: "https://news.google.com/rss/search?q=Kavitha+Telangana+culture+women+rights+MLC&hl=en-IN&gl=IN&ceid=IN:en",
-    maxItems: 6,
-  },
-  // The Hindu Telangana — authoritative sourcing
-  {
-    handle: "@TheHindu",
-    rssUrl: "https://www.thehindu.com/news/national/telangana/feeder/default.rss",
-    maxItems: 6,
-  },
+/** Google News search, newest month only, so old stories about other parties and people stay out. */
+function newsSearch(query: string, lang: "en" | "te" = "en"): string {
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:30d`)}&hl=${lang}-IN&gl=IN&ceid=IN:${lang}`;
+}
+
+/** Only news about the TRS party (Telangana Rakshana Sena) and its president. */
+export const SOURCES: readonly NewsSource[] = [
+  { handle: "@KavithaTRS", rssUrl: newsSearch('"Kalvakuntla Kavitha"'), maxItems: 10 },
+  { handle: "@TelanganaRakshanaSena", rssUrl: newsSearch('"Telangana Rakshana Sena"'), maxItems: 10 },
+  { handle: "@TRSTelugu", rssUrl: newsSearch('"తెలంగాణ రక్షణ సేన"', "te"), maxItems: 8 },
+  { handle: "@TheHindu", rssUrl: newsSearch('"Telangana Rakshana Sena" site:thehindu.com'), maxItems: 6 },
 ];
 
 // ─── Minimal RSS parser (zero deps) ─────────────────────────────────────────
@@ -60,6 +48,7 @@ function extractTag(xml: string, tag: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
     .replace(/&#\d+;/g, "")
     .replace(/<[^>]+>/g, "") // strip any residual HTML
     .trim();
@@ -71,7 +60,7 @@ function extractAttr(xml: string, tag: string, attr: string): string | null {
   return m?.[1] ?? null;
 }
 
-function parseRss(xml: string, maxItems: number): RssItem[] {
+export function parseRss(xml: string, maxItems: number): RssItem[] {
   const items: RssItem[] = [];
   const itemRe = /<item[^>]*>([\s\S]*?)<\/item>/gi;
   let match: RegExpExecArray | null;
@@ -86,12 +75,17 @@ function parseRss(xml: string, maxItems: number): RssItem[] {
 
     if (!/^https?:\/\//i.test(link)) continue;
 
-    const title = extractTag(blob, "title");
-    if (!title) continue;
+    const fullTitle = extractTag(blob, "title");
+    if (!fullTitle) continue;
+    // Google News names the paper in <source> and adds " - Paper" to the headline.
+    const publisher = extractTag(blob, "source") || null;
+    const ending = publisher ? ` - ${publisher}` : "";
+    const title = ending && fullTitle.endsWith(ending) ? fullTitle.slice(0, -ending.length) : fullTitle;
 
     let description = extractTag(blob, "description");
-    // Google News descriptions often wrap a table — strip it
-    if (description.length < 20) description = title;
+    // Google News only repeats the headline here, so say where the story is instead.
+    if (publisher && description.startsWith(title)) description = `Full story: ${publisher}`;
+    if (!description) description = title;
 
     const pubDate = extractTag(blob, "pubDate") || null;
 
@@ -102,7 +96,7 @@ function parseRss(xml: string, maxItems: number): RssItem[] {
       extractAttr(blob, "media:content", "url") ??
       null;
 
-    items.push({ title, link, description, pubDate, imageUrl });
+    items.push({ title, link, description, pubDate, imageUrl, publisher });
   }
 
   return items;
@@ -127,7 +121,7 @@ export class NewsScraperService {
         fetched += items.length;
 
         for (const item of items) {
-          const inserted = await this.upsertItem(item, source.handle);
+          const inserted = await this.upsertItem(item, item.publisher ?? source.handle);
           if (inserted) saved++;
           else skipped++;
         }

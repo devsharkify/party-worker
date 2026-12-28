@@ -239,8 +239,8 @@ describe("reel, post and square sizes", () => {
     for (const z of strips) expect(z.h).toBeLessThan(0.15);
   });
 
-  it("uses the news reel with the leader when a post has no design", () => {
-    expect(DEFAULT_TEMPLATE.id).toBe("news-reel-leader");
+  it("uses the blue leader flex when a post has no design", () => {
+    expect(DEFAULT_TEMPLATE.id).toBe("flex-blue");
     expect(TEMPLATE_PRESETS[0]).toBe(DEFAULT_TEMPLATE);
     expect(new Set(TEMPLATE_PRESETS.map((p) => p.id)).size).toBe(11);
   });
