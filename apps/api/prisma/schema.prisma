@@ -506,10 +506,57 @@ model Event {
   orgUnitId        String?
   orgUnit          OrgUnit?  @relation(fields: [orgUnitId], references: [id])
   collagePostedAt  DateTime?
+  /// Last reminder to the area, so a leader cannot flood phones.
+  invitedAt        DateTime?
+  /// Cancelled events stay on record, so invited people see it.
+  cancelledAt      DateTime?
+  /// Who added it and who last sent the invitation; daily limits count per person.
+  createdById      String?
+  invitedById      String?
   createdAt        DateTime  @default(now())
 
   rsvps    Rsvp[]
   checkIns CheckIn[]
+  guests   EventGuest[]
+  tasks    EventTask[]
+  posts    NewsItem[]
+
+  @@index([createdById, createdAt])
+  @@index([invitedById, invitedAt])
+}
+
+/// Someone invited from outside the team, such as the chief guest.
+model EventGuest {
+  id        String      @id @default(cuid())
+  eventId   String
+  event     Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name      String
+  /// What the guest does at the event, e.g. "Chief guest".
+  part      String?
+  phone     String?
+  status    GuestStatus @default(invited)
+  createdAt DateTime    @default(now())
+
+  @@index([eventId])
+}
+
+/// One line of the leader's to-do list for an event.
+model EventTask {
+  id        String   @id @default(cuid())
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  title     String
+  owner     String?
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([eventId])
+}
+
+enum GuestStatus {
+  invited
+  coming
+  not_coming
 }
 
 model Rsvp {
@@ -668,8 +715,11 @@ model NewsItem {
   createdAt   DateTime   @default(now())
   orgUnitId   String?
   orgUnit     OrgUnit?   @relation(fields: [orgUnitId], references: [id])
+  eventId     String?
+  event       Event?     @relation(fields: [eventId], references: [id], onDelete: SetNull)
 
   @@index([publishedAt])
+  @@index([eventId])
   @@index([handle])
   @@index([status])
   @@index([isBreaking])

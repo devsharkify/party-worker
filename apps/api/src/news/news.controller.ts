@@ -34,8 +34,8 @@ export class NewsController {
   ) {}
 
   @Get("news")
-  list(@Query("limit") limit?: string) {
-    return this.news.list(clampLimit(limit, 30, 100));
+  list(@CurrentUser() user: AuthUser, @Query("limit") limit?: string) {
+    return this.news.list(user, clampLimit(limit, 30, 100));
   }
 
   @Get("news/all")

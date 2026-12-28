@@ -6,7 +6,8 @@ import { toast } from "sonner-native";
 import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import type { CheckInResult, EventItem, RsvpResult, RsvpStatus } from "@pw/shared";
-import { LEADER_ROLES } from "@pw/shared";
+import { isCheckInOpen } from "@pw/shared";
+import { formatWhen } from "../event-date";
 import { useAuth } from "../auth/auth-context";
 import { Feather } from "@expo/vector-icons";
 import { Card, Pill, PrimaryButton } from "./ui";
@@ -14,26 +15,18 @@ import { colors, fontFamily, lh, radius } from "../theme";
 
 const RSVP_OPTIONS: RsvpStatus[] = ["going", "maybe", "no"];
 
-function formatWhen(iso: string, lang: string): string {
-  try {
-    return new Date(iso).toLocaleString(lang === "te" ? "te-IN" : "en-IN", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+interface Props {
+  event: EventItem;
+  onChanged: () => void;
+  /** Only the answer and check-in buttons, for the event's own page. */
+  isCompact?: boolean;
 }
 
-export function EventCard({ event, onChanged }: { event: EventItem; onChanged: () => void }) {
+export function EventCard({ event, onChanged, isCompact = false }: Props) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const { api, user } = useAuth();
+  const { api } = useAuth();
   const router = useRouter();
-  const isLeader = user ? LEADER_ROLES.includes(user.role as any) : false;
   const [rsvp, setRsvp] = useState<RsvpStatus | null>(event.rsvpStatus);
   const [checkedIn, setCheckedIn] = useState(event.checkedIn);
   const [busy, setBusy] = useState(false);
@@ -120,16 +113,27 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
 
   return (
     <Card>
-      <Text style={st.title}>{event.title}</Text>
-      <Text style={st.when}>{formatWhen(event.startsAt, lang)}</Text>
-      {event.location ? <Text style={st.location}>📍 {event.location}</Text> : null}
-      {event.description ? (
-        <Text style={st.desc} numberOfLines={3}>
-          {event.description}
-        </Text>
-      ) : null}
+      {isCompact ? null : (
+        <Pressable accessibilityRole="link" onPress={() => router.push(`/event/${event.id}`)} style={({ pressed }) => pressed && { opacity: 0.7 }}>
+          <View style={st.titleRow}>
+            <Text style={st.title}>{event.title}</Text>
+            <Feather name="chevron-right" size={20} color={colors.textMuted} />
+          </View>
+          <Text style={st.when}>{formatWhen(event.startsAt, lang !== "en")}</Text>
+          {event.location ? <Text style={st.location}>📍 {event.location}</Text> : null}
+          <Text style={st.location}>
+            {[event.orgUnitName, lang === "en" ? `${event.goingCount} going` : `${event.goingCount} మంది వస్తున్నారు`].filter(Boolean).join("  ·  ")}
+          </Text>
+        </Pressable>
+      )}
 
-      <Text style={st.rsvpLabel}>{t("events.rsvp")}</Text>
+      {event.isCancelled ? (
+        <View style={st.footer}>
+          <Pill label={lang === "en" ? "Cancelled" : "రద్దు చేయబడింది"} color={colors.danger} />
+        </View>
+      ) : (
+        <>
+      <Text style={[st.rsvpLabel, isCompact && { marginTop: 0 }]}>{t("events.rsvp")}</Text>
       <View style={st.rsvpRow}>
         {RSVP_OPTIONS.map((opt) => {
           const active = rsvp === opt;
@@ -149,6 +153,8 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
       <View style={st.footer}>
         {checkedIn ? (
           <Pill label={t("events.checkedIn")} color={colors.success} />
+        ) : !isCheckInOpen(event.startsAt) ? (
+          <Text style={st.location}>{lang === "en" ? "Check-in opens 3 hours before the event." : "కార్యక్రమానికి 3 గంటల ముందు చెక్-ఇన్ తెరుచుకుంటుంది."}</Text>
         ) : (
           <View style={st.checkInRow}>
             <PrimaryButton title={t("events.checkIn")} onPress={checkIn} loading={busy} disabled={photoUploading} />
@@ -158,10 +164,12 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
           </View>
         )}
       </View>
+        </>
+      )}
       {awarded != null ? (
         <Text style={st.points}>{t("events.pointsEarned", { points: awarded })}</Text>
       ) : null}
-      {isLeader ? (
+      {event.canManage && !isCompact ? (
         <Pressable style={st.attendanceLink} onPress={() => router.push(`/event-attendance/${event.id}` as any)}>
           <Feather name="users" size={14} color={colors.primaryDark} />
           <Text style={st.attendanceLinkText}>{t("events.viewAttendance")}</Text>
@@ -172,10 +180,10 @@ export function EventCard({ event, onChanged }: { event: EventItem; onChanged: (
 }
 
 const st = StyleSheet.create({
-  title: { fontSize: 18, fontWeight: "700", color: colors.text, fontFamily: fontFamily, lineHeight: lh(18) },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  title: { flex: 1, fontSize: 18, fontWeight: "700", color: colors.text, fontFamily: fontFamily, lineHeight: lh(18) },
   when: { fontSize: 14, color: colors.primaryDark, fontWeight: "700", marginTop: 4, fontFamily: fontFamily, lineHeight: lh(14) },
   location: { fontSize: 13, color: colors.textMuted, marginTop: 4, fontFamily: fontFamily, lineHeight: lh(13) },
-  desc: { fontSize: 14, color: colors.textMuted, marginTop: 8, lineHeight: 20, fontFamily: fontFamily },
   rsvpLabel: { fontSize: 13, fontWeight: "700", color: colors.text, marginTop: 14, fontFamily: fontFamily, lineHeight: lh(13) },
   rsvpRow: { flexDirection: "row", gap: 8, marginTop: 8 },
   rsvpBtn: {

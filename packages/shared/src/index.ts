@@ -3,6 +3,8 @@ export * from "./org";
 export * from "./schemas";
 export * from "./scoring";
 export * from "./types";
+export * from "./events";
+export * from "./team-league";
 export * from "./i18n";
 export * from "./offline-queue";
 export * from "./voter-questions";

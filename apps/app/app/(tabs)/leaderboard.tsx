@@ -14,6 +14,8 @@ import { useTranslation } from "react-i18next";
 import { TIER_LABELS } from "@pw/shared";
 import type { LeaderboardEntry, LeaderboardView, OrgUnitType, PoolView } from "@pw/shared";
 import { useApi } from "../../src/hooks";
+import { Segments } from "../../src/components/Segments";
+import { TeamLeague } from "../../src/components/TeamLeague";
 import { RowSkeleton } from "../../src/components/Skeleton";
 import { StateView } from "../../src/components/StateView";
 import { RemoteImage } from "../../src/components/RemoteImage";
@@ -29,7 +31,28 @@ const L = {
   rankHere: { te: "ఈ స్థాయిలో మీ ర్యాంక్", en: "Your rank" },
 };
 
+type Tab = "teams" | "people";
+
 export default function Leaderboard() {
+  const tabSpace = useTabBarSpace();
+  const isTelugu = useTranslation().i18n.language !== "en";
+  const [tab, setTab] = useState<Tab>("teams");
+  return (
+    <View style={st.fill}>
+      <Segments
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: "teams", label: isTelugu ? "టీమ్‌లు" : "Teams" },
+          { key: "people", label: isTelugu ? "వ్యక్తులు" : "People" },
+        ]}
+      />
+      {tab === "teams" ? <TeamLeague bottomSpace={tabSpace} /> : <PeopleRanking />}
+    </View>
+  );
+}
+
+function PeopleRanking() {
   const tabSpace = useTabBarSpace();
   const { t, i18n } = useTranslation();
   const lang = i18n.language as "te" | "en";

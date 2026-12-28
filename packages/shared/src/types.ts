@@ -258,6 +258,13 @@ export interface EventItem {
   rsvpStatus: RsvpStatus | null;
   /** whether the viewer has already checked in */
   checkedIn: boolean;
+  /** the area holding the event; null for the whole party */
+  orgUnitName: string | null;
+  goingCount: number;
+  attendedCount: number;
+  /** the viewer may edit it, plan it and post its news */
+  canManage: boolean;
+  isCancelled: boolean;
 }
 
 /** Result of POST /events/:id/rsvp. */

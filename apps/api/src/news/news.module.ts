@@ -7,9 +7,10 @@ import { PrismaModule } from "../prisma/prisma.module";
 import { SecurityModule } from "../auth/security.module";
 import { PushModule } from "../push/push.module";
 import { ScoringModule } from "../scoring/scoring.module";
+import { OrgModule } from "../org/org.module";
 
 @Module({
-  imports: [PrismaModule, SecurityModule, PushModule, ScoringModule],
+  imports: [PrismaModule, SecurityModule, PushModule, ScoringModule, OrgModule],
   controllers: [NewsController, NewsPublicController],
   providers: [NewsService, NewsScraperService],
   exports: [NewsService, NewsScraperService],

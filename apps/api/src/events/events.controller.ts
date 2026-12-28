@@ -18,6 +18,8 @@ import type { AuthUser } from "../auth/auth.types";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { EventsService } from "./events.service";
 
+const LEADERS = ["booth_leader", "mandal_leader", "constituency_leader", "district_leader", "state_admin", "hq_admin"] as const;
+
 @ApiTags("events")
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -30,32 +32,42 @@ export class EventsController {
     return this.events.listUpcoming(user);
   }
 
-  /** Admin: create an event. QR token is generated server-side. */
-  @Post()
-  @UseGuards(RolesGuard)
-  @Roles("hq_admin", "state_admin")
-  create(@Body(new ZodValidationPipe(createEventSchema)) dto: CreateEventDto) {
-    return this.events.create(dto);
+  @Get("past")
+  past(@CurrentUser() user: AuthUser) {
+    return this.events.listPast(user);
   }
 
-  /** Admin: update an event. */
+  @Get(":id")
+  detail(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.events.getDetail(user, id);
+  }
+
+  /** Leaders create events for their own area; HQ and state also for the whole party. */
+  @Post()
+  @UseGuards(RolesGuard)
+  @Roles(...LEADERS)
+  create(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(createEventSchema)) dto: CreateEventDto) {
+    return this.events.create(user, dto);
+  }
+
   @Patch(":id")
   @UseGuards(RolesGuard)
-  @Roles("hq_admin", "state_admin")
+  @Roles(...LEADERS)
   updateEvent(
+    @CurrentUser() user: AuthUser,
     @Param("id") id: string,
     @Body(new ZodValidationPipe(updateEventSchema)) dto: UpdateEventDto,
   ) {
-    return this.events.update(id, dto);
+    return this.events.update(user, id, dto);
   }
 
-  /** Admin: delete an event. */
+  /** HQ and state only; leaders cancel instead, which keeps the record. */
   @Delete(":id")
   @HttpCode(204)
   @UseGuards(RolesGuard)
-  @Roles("hq_admin", "state_admin")
-  deleteEvent(@Param("id") id: string) {
-    return this.events.delete(id);
+  @Roles("state_admin", "hq_admin")
+  deleteEvent(@CurrentUser() user: AuthUser, @Param("id") id: string) {
+    return this.events.delete(user, id);
   }
 
   @Post(":id/rsvp")
@@ -79,7 +91,7 @@ export class EventsController {
   /** Leader/admin: attendance list for an event. */
   @Get(":id/attendance")
   @UseGuards(RolesGuard)
-  @Roles("booth_leader", "mandal_leader", "constituency_leader", "district_leader", "state_admin", "hq_admin")
+  @Roles(...LEADERS)
   getAttendance(@CurrentUser() user: AuthUser, @Param("id") id: string) {
     return this.events.getAttendance(user, id);
   }

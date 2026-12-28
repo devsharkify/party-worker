@@ -79,7 +79,7 @@ function AboveOutbox({ children }: { children: ReactNode }) {
 
 const PUBLIC_PATH = /^\/(login|join\/.*|accept-invite\/.*)?$/;
 
-const LEADER_PATH = /^\/(leader-dashboard|booth-health|compose-announcement|event-attendance\/.*|field-team|inactive-members|invite|review-submissions|panna\/(assign|coverage))$/;
+const LEADER_PATH = /^\/(leader-dashboard|booth-health|compose-announcement|event-attendance\/.*|event\/new|field-team|inactive-members|invite|review-submissions|panna\/(assign|coverage))$/;
 
 function OnboardingGuard() {
   const isTelugu = useTranslation().i18n.language !== "en";

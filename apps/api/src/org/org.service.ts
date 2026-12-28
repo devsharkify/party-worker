@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from "@nestjs/common";
 import type { OrgUnitNode, OrgUnitType, Role } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 
-interface OrgRow {
+export interface OrgRow {
   id: string;
   name: string;
   type: OrgUnitType;
@@ -42,7 +42,7 @@ export function rollUpCounts(
 export class OrgService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async rows(): Promise<OrgRow[]> {
+  async rows(): Promise<OrgRow[]> {
     const all = await this.prisma.orgUnit.findMany({
       select: { id: true, name: true, type: true, parentId: true },
     });
