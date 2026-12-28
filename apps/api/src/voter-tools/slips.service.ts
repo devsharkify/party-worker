@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import PDFDocument from "pdfkit";
 import type { AuthUser } from "../auth/auth.types";
+import { assetPath } from "../common/asset-path";
 import { OrgService } from "../org/org.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { VotersService } from "../voters/voters.service";
@@ -18,12 +17,7 @@ const CELL = { width: (PAGE.width - MARGIN * 2) / COLUMNS, height: (PAGE.height 
 const PAD = 8;
 const GREY = "#555555";
 
-/** From src/voter-tools (tests) and dist/src/voter-tools (server). */
-function fontPath(file: string): string {
-  const found = [join(__dirname, "../../assets/fonts", file), join(__dirname, "../../../assets/fonts", file)].find(existsSync);
-  if (!found) throw new Error(`Font file ${file} is missing.`);
-  return found;
-}
+const fontPath = (file: string) => assetPath(`fonts/${file}`);
 
 const SLIP_FIELDS = {
   id: true,

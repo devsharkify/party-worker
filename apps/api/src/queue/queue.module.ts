@@ -7,6 +7,7 @@ import { RecruitsModule } from "../recruits/recruits.module";
 import { NewsModule } from "../news/news.module";
 import { GrievancesModule } from "../grievances/grievances.module";
 import { PosterCalendarModule } from "../poster-calendar/poster-calendar.module";
+import { AutoPublishModule } from "../autopublish/autopublish.module";
 import { JOBS_QUEUE, JobsProcessor } from "./jobs.processor";
 import { QueueScheduler } from "./queue.scheduler";
 
@@ -40,6 +41,7 @@ import { QueueScheduler } from "./queue.scheduler";
     NewsModule,
     GrievancesModule,
     PosterCalendarModule,
+    AutoPublishModule,
   ],
   providers: [JobsProcessor, QueueScheduler],
   exports: [BullModule],

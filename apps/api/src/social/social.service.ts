@@ -10,6 +10,7 @@ import { APP_ENV, type Env } from "../config/env";
 import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
 import { INSTAGRAM_PROVIDER, type InstagramProvider } from "../providers/posting.provider";
+import { PostingLimitError, PostingUnknownError, sendPost } from "../providers/posting-errors";
 import { STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
 import { decryptSecret, encryptSecret, sha256 } from "../auth/crypto.util";
 import { RedisRateLimitStore } from "../common/redis-ratelimit.store";
@@ -428,6 +429,7 @@ export class SocialService {
     creativeId: string,
     mediaUrlOverride?: string,
     socialAccountId?: string,
+    isClaimed = false,
   ): Promise<{ published: boolean; remoteId: string }> {
     const creative = await this.prisma.creative.findUnique({ where: { id: creativeId } });
     if (!creative) throw new NotFoundException("Creative not found.");
@@ -451,6 +453,12 @@ export class SocialService {
     if (enabledIds !== null && !enabledIds.includes(integrationId)) {
       throw new ForbiddenException("This YouTube channel is disabled in Postiz. Reconnect a different channel.");
     }
+    const send = () => this.sendToYoutube(integrationId, mediaUrl, caption);
+    const remoteId = isClaimed ? await send() : await this.sendOnce(userId, creativeId, acct, send);
+    return { published: true, remoteId };
+  }
+
+  private async sendToYoutube(integrationId: string, mediaUrl: string, caption: string): Promise<string> {
     // Postiz has no "POST /media {url}" endpoint (404). The working pattern —
     // same as the Instagram provider — is: fetch the media bytes (here, the
     // banner video the PHONE rendered and uploaded to the CDN), then multipart
@@ -463,6 +471,7 @@ export class SocialService {
       headers: { Authorization: this.env.POSTIZ_API_KEY },
       body: form,
     });
+    if (mediaRes.status === 429) throw new PostingLimitError();
     let media: any;
     try { media = await mediaRes.json(); } catch { media = {}; }
     if (!mediaRes.ok || !media?.id) {
@@ -470,7 +479,7 @@ export class SocialService {
     }
     // YouTube requires a title; Postiz rejects the post without one.
     const title = (caption.split("\n")[0] || "myTRS video").slice(0, 100);
-    const publishRes = await fetch(`${this.postizBase}/posts`, {
+    const publishRes = await sendPost(`${this.postizBase}/posts`, {
       method: "POST",
       headers: { Authorization: this.env.POSTIZ_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -488,8 +497,45 @@ export class SocialService {
     let json: any;
     try { json = await publishRes.json(); } catch { json = {}; }
     if (!publishRes.ok) throw new BadRequestException(`YouTube publish failed: ${json?.message ?? publishRes.status}`);
-    const remoteId = String(json?.[0]?.id ?? json?.postId ?? json?.id ?? `yt_${Date.now()}`);
-    return { published: true, remoteId };
+    return String(json?.[0]?.id ?? json?.postId ?? json?.id ?? `yt_${Date.now()}`);
+  }
+
+  /**
+   * A post by hand takes the same row as "Publish to all", so the two can never
+   * put one post on one account twice. After "check" a person has looked, so
+   * they may send it again.
+   */
+  private async sendOnce(
+    userId: string,
+    creativeId: string,
+    acct: { id: string; platform: SocialPlatform },
+    send: () => Promise<string>,
+  ): Promise<string> {
+    const row = { creativeId, socialAccountId: acct.id };
+    const { count: isNew } = await this.prisma.accountPost.createMany({
+      data: [{ ...row, userId, platform: acct.platform, status: "posting" }],
+      skipDuplicates: true,
+    });
+    const { count: isTaken } = isNew
+      ? { count: 1 }
+      : await this.prisma.accountPost.updateMany({
+          where: { ...row, status: { notIn: ["posting", "posted"] } },
+          data: { status: "posting", error: null },
+        });
+    if (!isTaken) throw new ConflictException("This post is already on this account, or is being posted right now.");
+
+    const note = (data: { status: "posted" | "failed" | "check"; remoteId?: string; error?: string }) =>
+      this.prisma.accountPost
+        .updateMany({ where: row, data })
+        .catch((e: Error) => this.log.error(`could not note the post of ${creativeId} on ${acct.id}: ${e.message}`));
+    try {
+      const remoteId = await send();
+      await note({ status: "posted", remoteId });
+      return remoteId;
+    } catch (e) {
+      await note({ status: e instanceof PostingUnknownError ? "check" : "failed", error: (e as Error).message.slice(0, 300) });
+      throw e;
+    }
   }
 
   /** Enabled YouTube channel ids, or null when Postiz is unreachable (an outage is not "disabled"). */
@@ -627,6 +673,7 @@ export class SocialService {
     kind: "feed" | "story" | "reel" = "feed",
     mediaUrlOverride?: string,
     socialAccountId?: string,
+    isClaimed = false,
   ): Promise<{ published: boolean; remoteId: string }> {
     const creative = await this.prisma.creative.findUnique({ where: { id: creativeId } });
     if (!creative) throw new NotFoundException("Creative not found.");
@@ -647,28 +694,34 @@ export class SocialService {
       throw new ForbiddenException("Connect a Creator/Business Instagram account first.");
     }
 
-    let remoteId: string;
-    try {
-      ({ remoteId } = await this.ig.publish({
-        account: {
-          handle: acct.handle ?? "",
-          accessToken: this.postizMode ? undefined : this.tokenFor(acct),
-          igUserId: this.postizMode ? undefined : acct.remoteUserId ?? undefined,
-          integrationId: this.postizMode ? acct.remoteUserId ?? undefined : undefined,
-        },
-        mediaUrl,
-        caption,
-        kind,
-      }));
-    } catch (e) {
-      // Provider failures (expired/missing token, API errors) are a user-fixable
-      // state, not a server fault — surface a clean 400 instead of a 500.
-      throw new BadRequestException(
-        `Instagram publish failed: ${(e as Error).message}. Try reconnecting your Instagram account.`,
-      );
-    }
-
-    await this.upsertShareReachEvent(userId, creativeId, remoteId);
+    const send = async () => {
+      try {
+        const { remoteId } = await this.ig.publish({
+          account: {
+            handle: acct.handle ?? "",
+            accessToken: this.postizMode ? undefined : this.tokenFor(acct),
+            igUserId: this.postizMode ? undefined : acct.remoteUserId ?? undefined,
+            integrationId: this.postizMode ? acct.remoteUserId ?? undefined : undefined,
+          },
+          mediaUrl,
+          caption,
+          kind,
+        });
+        return remoteId;
+      } catch (e) {
+        if (e instanceof PostingLimitError || e instanceof PostingUnknownError) throw e;
+        // Provider failures (expired/missing token, API errors) are a user-fixable
+        // state, not a server fault — surface a clean 400 instead of a 500.
+        throw new BadRequestException(
+          `Instagram publish failed: ${(e as Error).message}. Try reconnecting your Instagram account.`,
+        );
+      }
+    };
+    // A story is gone in a day, so it does not count as the post of this account.
+    const remoteId = isClaimed || kind === "story" ? await send() : await this.sendOnce(userId, creativeId, acct, send);
+    // It is online now: a failed reach record must not look like a failed post.
+    await this.upsertShareReachEvent(userId, creativeId, remoteId)
+      .catch((e: Error) => this.log.error(`reach record for ${remoteId}: ${e.message}`));
     return { published: true, remoteId };
   }
 

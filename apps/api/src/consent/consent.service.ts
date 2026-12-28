@@ -17,11 +17,12 @@ export interface ConsentState {
   label: ConsentLabel;
 }
 
-/** The four DPDP consent purposes, in display order. */
+/** The DPDP consent purposes, in display order. */
 const PURPOSES: ConsentPurpose[] = [
   "data_processing",
   "social_linking",
   "content_resharing",
+  "team_posting",
   "location",
 ];
 
@@ -30,6 +31,7 @@ const LABELS: Record<ConsentPurpose, ConsentLabel> = {
   data_processing: { te: "డేటా ప్రాసెసింగ్", en: "Data processing" },
   social_linking: { te: "సోషల్ ఖాతా లింకింగ్", en: "Linking social accounts" },
   content_resharing: { te: "కంటెంట్ రీషేరింగ్", en: "Re-sharing content" },
+  team_posting: { te: "డిజిటల్ టీమ్ నా ఖాతాల్లో పోస్ట్ చేయవచ్చు", en: "Digital team may post on my accounts" },
   location: { te: "స్థానం", en: "Location" },
 };
 
@@ -38,7 +40,7 @@ export class ConsentService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * All four DPDP purposes with the user's current state. Purposes with no
+   * All DPDP purposes with the user's current state. Purposes with no
    * stored record default to granted=false (opt-in, per DPDP Act 2023).
    */
   async listForUser(userId: string): Promise<ConsentState[]> {

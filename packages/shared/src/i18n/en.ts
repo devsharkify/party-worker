@@ -90,6 +90,7 @@ export const en = {
     dataProcessing: "Process my name, photo and area to personalize content",
     socialLinking: "Link my social account to measure reach",
     contentResharing: "Let me re-share myTRS content from my account",
+    teamPosting: "Let the party's digital team post on my connected Instagram and YouTube",
     location: "Use my location for event check-ins",
     ageGate: "I confirm I am 18 years or older",
     agree: "Agree & continue",

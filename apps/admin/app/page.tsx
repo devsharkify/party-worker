@@ -35,6 +35,7 @@ import { LeaderPhotoProvider } from "../src/template-maker/leader-photo";
 import { VideoEditor } from "../src/video-editor";
 import { sendVideo, stepLabel } from "../src/video-upload";
 import { AnalyticsSection } from "../src/analytics-section";
+import { PublishToAll } from "../src/publish-to-all";
 import { SubmissionsSection } from "../src/submissions-section";
 import { TRSLogo } from "../src/TRSLogo";
 import { BulkImport } from "../src/bulk-import";
@@ -689,6 +690,7 @@ function StudioSection() {
                   key={c.id}
                   c={c}
                   org={org}
+                  onChanged={loadCreatives}
                   onCertify={async (certId) => {
                     try {
                       await api(`/creatives/${c.id}/certify`, {
@@ -1048,6 +1050,7 @@ function CreativeCard({
   onPostInstagram,
   onSchedule,
   onToggleBreaking,
+  onChanged,
 }: {
   c: CreativeRow;
   org: OrgUnitNode[] | null;
@@ -1058,7 +1061,9 @@ function CreativeCard({
   onPostInstagram: () => Promise<void>;
   onSchedule: (scheduledAt: string) => Promise<void>;
   onToggleBreaking: (isBreaking: boolean) => Promise<void>;
+  onChanged: () => Promise<unknown>;
 }) {
+  const [isPublishAllOpen, setIsPublishAllOpen] = useState(false);
   const [certId, setCertId] = useState("");
   const [busy, setBusy] = useState(false);
   const [igStatus, setIgStatus] = useState<"idle" | "posting" | "posted" | "failed">("idle");
@@ -1273,6 +1278,13 @@ function CreativeCard({
               </button>
             )}
             <button
+              aria-expanded={isPublishAllOpen}
+              onClick={() => setIsPublishAllOpen((isOpen) => !isOpen)}
+              className="rounded-lg bg-navy px-3 py-1 text-sm font-bold text-white transition hover:opacity-90"
+            >
+              📣 Publish to all
+            </button>
+            <button
               disabled={igStatus === "posting" || igStatus === "posted"}
               onClick={async () => {
                 if (!confirm(`Post "${c.title}" to your Instagram account?`)) return;
@@ -1298,7 +1310,7 @@ function CreativeCard({
                   ? "✓ Posted"
                   : igStatus === "failed"
                     ? "✗ Failed"
-                    : "📤 Instagram"}
+                    : "📤 My Instagram"}
             </button>
             <button
               disabled={busy}
@@ -1333,6 +1345,15 @@ function CreativeCard({
               Delete
             </button>
           </div>
+          {isPublishAllOpen ? (
+            <PublishToAll
+              creativeId={c.id}
+              title={c.title}
+              isVideo={c.type === "video"}
+              onStarted={() => void onChanged()}
+              onClose={() => setIsPublishAllOpen(false)}
+            />
+          ) : null}
         </div>
       </div>
     </div>

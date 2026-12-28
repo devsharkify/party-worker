@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { ShareChannel } from "@pw/shared";
 import { loadEnv } from "../config/env";
+import { PostingLimitError, sendPost } from "./posting-errors";
 
 export const ASSISTED_SHARE = Symbol("ASSISTED_SHARE");
 export const INSTAGRAM_PROVIDER = Symbol("INSTAGRAM_PROVIDER");
@@ -174,6 +175,7 @@ export class PostizInstagramProvider implements InstagramProvider {
     const form = new FormData();
     form.append("file", blob, name);
     const res = await fetch(`${this.base}/upload`, { method: "POST", headers: { Authorization: token }, body: form });
+    if (res.status === 429) throw new PostingLimitError();
     let json: any;
     try { json = await res.json(); } catch (parseErr) {
       this.log.warn(`Postiz upload response not JSON (${res.status}): ${(parseErr as Error).message}`);
@@ -189,7 +191,7 @@ export class PostizInstagramProvider implements InstagramProvider {
   }
 
   private async postizPost(url: string, body: unknown, token: string): Promise<any> {
-    const res = await fetch(url, {
+    const res = await sendPost(url, {
       method: "POST",
       headers: { Authorization: token, "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -249,6 +251,7 @@ export class InstagramGraphProvider implements InstagramProvider {
     const published = await this.graphPost(
       `${this.base}/${igUserId}/media_publish`,
       new URLSearchParams({ creation_id: container.id, access_token: token }),
+      sendPost,
     );
     this.log.log(`IG published ${input.kind} as @${input.account.handle} -> ${published.id}`);
     return { remoteId: String(published.id) };
@@ -295,8 +298,8 @@ export class InstagramGraphProvider implements InstagramProvider {
     throw new Error("Instagram media processing timed out");
   }
 
-  private async graphPost(url: string, params: URLSearchParams): Promise<any> {
-    const res = await fetch(url, { method: "POST", body: params });
+  private async graphPost(url: string, params: URLSearchParams, send: typeof sendPost = fetch): Promise<any> {
+    const res = await send(url, { method: "POST", body: params });
     const json: any = await res.json().catch(() => ({}));
     if (!res.ok) {
       this.log.error(`Graph POST failed (${res.status}): ${JSON.stringify(json?.error ?? json)}`);

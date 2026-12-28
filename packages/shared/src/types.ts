@@ -458,3 +458,29 @@ export interface NewsItem {
   orgUnitId: string | null;
   orgUnitName: string | null;
 }
+
+/** "Publish to all" on one platform, counted in accounts. */
+export interface AutoPublishCount {
+  /** Would get the post when the button is pressed (never sent, or failed before). */
+  ready: number;
+  waiting: number;
+  posted: number;
+  failed: number;
+  /** May be online already: a person must look first. */
+  check: number;
+}
+
+export interface AutoPublishStatus {
+  instagram: AutoPublishCount;
+  youtube: AutoPublishCount;
+  /** Connected accounts whose worker has not allowed the digital team to post. */
+  notAllowed: number;
+  problems: {
+    id: string;
+    name: string;
+    handle: string | null;
+    platform: "instagram" | "youtube";
+    needsCheck: boolean;
+    error: string;
+  }[];
+}

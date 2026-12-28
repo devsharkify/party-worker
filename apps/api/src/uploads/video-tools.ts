@@ -107,6 +107,33 @@ export function convertArgs(
   ];
 }
 
+/** Lays a worker's design (pictures, kept for the whole clip) over the clip. The filter's output is [outv]. */
+export function designArgs(
+  demuxer: Demuxer,
+  input: string,
+  pictures: string[],
+  filter: string,
+  output: string,
+  durationSec: number,
+): string[] {
+  const kbps = maxVideoKbps(durationSec);
+  return [
+    ...inputArgs(demuxer, input),
+    ...pictures.flatMap((path) => ["-loop", "1", "-f", "image2", "-i", path]),
+    "-filter_complex", filter,
+    "-map", "[outv]",
+    "-map", "0:a:0?",
+    "-map_metadata", "-1",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", `${kbps}k`, "-bufsize", `${kbps * 2}k`,
+    "-pix_fmt", "yuv420p", "-fpsmax", "30",
+    "-c:a", "aac", "-b:a", `${AUDIO_KBPS}k`, "-ac", "2",
+    "-t", durationSec.toFixed(3),
+    "-threads", THREADS, "-filter_complex_threads", THREADS,
+    "-movflags", "+faststart",
+    "-f", "mp4", output,
+  ];
+}
+
 interface RunOptions {
   timeoutMs: number;
   signal?: AbortSignal;

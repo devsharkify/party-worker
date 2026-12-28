@@ -7,6 +7,7 @@ import { RecruitsService } from "../recruits/recruits.service";
 import { NewsService } from "../news/news.service";
 import { NewsScraperService } from "../news/news-scraper.service";
 import { GrievancesService } from "../grievances/grievances.service";
+import { AutoPublishService } from "../autopublish/autopublish.service";
 import { PosterCalendarService } from "../poster-calendar/poster-calendar.service";
 
 /** Logical name of the single shared queue all background jobs run on. */
@@ -40,6 +41,8 @@ export const JOB_NAMES = {
   sentimentPulse: "sentiment-pulse",
   /** Volunteer surge detector: celebrate booth-level registration spikes — daily 08:00 IST. */
   volunteerSurge: "volunteer-surge",
+  /** "Publish to all": continue posts that a restart interrupted (every 10 min). */
+  accountPostRecover: "account-post-recover",
 } as const;
 
 /**
@@ -65,6 +68,7 @@ export class JobsProcessor extends WorkerHost {
     private readonly newsScraper: NewsScraperService,
     private readonly grievances: GrievancesService,
     private readonly calendar: PosterCalendarService,
+    private readonly autoPublish: AutoPublishService,
   ) {
     super();
   }
@@ -154,6 +158,11 @@ export class JobsProcessor extends WorkerHost {
       case JOB_NAMES.volunteerSurge: {
         const result = await this.scoring.detectVolunteerSurge();
         if (result.surges > 0) this.logger.log(`volunteer-surge: ${result.surges} surge(s) detected`);
+        return result;
+      }
+      case JOB_NAMES.accountPostRecover: {
+        const result = await this.autoPublish.recover();
+        if (result.toCheck > 0) this.logger.warn(`account-post-recover: ${result.toCheck} post(s) need a check`);
         return result;
       }
       default:

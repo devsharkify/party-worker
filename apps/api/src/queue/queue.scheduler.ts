@@ -35,6 +35,8 @@ const SCHEDULES: ReadonlyArray<{ id: string; name: string; repeat: Repeat }> = [
   { id: "sentiment-pulse", name: JOB_NAMES.sentimentPulse, repeat: { pattern: "0 7 * * *", tz: "Asia/Kolkata" } },
   // Volunteer surge detector — daily 08:00 IST.
   { id: "volunteer-surge", name: JOB_NAMES.volunteerSurge, repeat: { pattern: "0 8 * * *", tz: "Asia/Kolkata" } },
+  // "Publish to all" — continue posts that a restart interrupted.
+  { id: "account-post-recover", name: JOB_NAMES.accountPostRecover, repeat: { every: 10 * 60_000 } },
 ];
 
 /**

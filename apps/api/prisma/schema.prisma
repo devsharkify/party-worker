@@ -93,6 +93,7 @@ enum ConsentPurpose {
   data_processing
   social_linking
   content_resharing
+  team_posting // the digital team may post on my connected accounts
   location
 }
 
@@ -215,6 +216,7 @@ model User {
 
   socialAccounts   SocialAccount[]
   renders          PersonalizedRender[]
+  accountPosts     AccountPost[]
   shareEvents      ShareEvent[]
   scoreEntries     ScoreEntry[]
   consents         ConsentRecord[]
@@ -308,6 +310,7 @@ model SocialAccount {
   refreshTokenEnc String?
   tokenExpiresAt  DateTime?
   createdAt       DateTime          @default(now())
+  posts           AccountPost[]
 }
 
 // ---------------------------------------------------------------------------
@@ -362,10 +365,45 @@ model Creative {
 
   renders     PersonalizedRender[]
   shareEvents ShareEvent[]
+  accountPosts AccountPost[]
 
   @@index([published])
   @@index([targetOrgUnitId])
   @@index([submissionStatus])
+}
+
+enum AccountPostStatus {
+  queued
+  making // the worker's own banner is being put on it
+  posting
+  posted
+  failed // did not go out; "Publish to all" tries it again
+  check // may have gone out; a person must look before it is sent again
+}
+
+// One post on one worker's own Instagram or YouTube. The unique pair is what
+// keeps the same post from going up twice on one account.
+model AccountPost {
+  id              String            @id @default(cuid())
+  creativeId      String
+  creative        Creative          @relation(fields: [creativeId], references: [id], onDelete: Cascade)
+  socialAccountId String
+  socialAccount   SocialAccount     @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform        SocialPlatform
+  status          AccountPostStatus @default(queued)
+  mediaUrl        String?
+  remoteId        String?
+  error           String?
+  attempts        Int               @default(0) // times it was cut off while "making"
+  isStopped       Boolean           @default(false) // "Stop" was pressed while it was being posted
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([creativeId, socialAccountId])
+  @@index([creativeId, status])
+  @@index([status, updatedAt])
 }
 
 model PersonalizedRender {
