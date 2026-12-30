@@ -25,6 +25,9 @@ describe("production settings", () => {
     [{ ALLOW_TEST_LOGINS: "true" }],
     [{ OTP_PROVIDER: "whatsapp" }],
     [{ PAYMENT_PROVIDER: "razorpay" }],
+    [{ STORE_REVIEW_PHONE: "+919000099001", STORE_REVIEW_CODE: "" }],
+    [{ STORE_REVIEW_PHONE: "+919000099001", STORE_REVIEW_CODE: "123456" }],
+    [{ STORE_REVIEW_PHONE: "+919000099001", STORE_REVIEW_CODE: "000000" }],
   ])("refuses %o", (change) => {
     expect(productionProblems({ ...good, ...change } as Env)).toHaveLength(1);
   });

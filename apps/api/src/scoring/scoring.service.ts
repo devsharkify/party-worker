@@ -13,6 +13,7 @@ import {
   type ScoreSummary,
 } from "@pw/shared";
 import { Prisma } from "@prisma/client";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
 import { PushService } from "../push/push.service";
@@ -195,7 +196,7 @@ export class ScoringService {
     }
     const ids = await this.org.getDescendantIds(target.id);
     const top = await this.prisma.user.findMany({
-      where: { orgUnitId: { in: ids } },
+      where: { orgUnitId: { in: ids }, ...REAL_MEMBER },
       orderBy: [{ weeklyLeaguePoints: "desc" }, { lifetimeReputation: "desc" }],
       take: 50,
       select: { id: true, name: true, photoUrl: true, tier: true, weeklyLeaguePoints: true, isVerified: true },

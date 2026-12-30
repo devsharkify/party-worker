@@ -68,5 +68,47 @@ server. Copy them somewhere else as well.
 
 ## Phone app
 
-Set `EXPO_PUBLIC_API_URL` in `apps/app/eas.json` to `https://api.<domain>` and
-build a new APK/AAB. Phones with the old build keep calling the old address.
+```
+DOMAIN=<domain> MYTRS_KEY_FILE=<key.properties> sh deploy/android.sh
+```
+
+This makes the signed file for Google Play, `apps/app/build/myTRS.aab`. The key is
+never in this repo. Raise `versionCode` in `apps/app/android/app/build.gradle` and
+`apps/app/app.json` for every upload. Phones with an old build keep calling the old
+address. `apps/app/eas.json` has its own copy of the address for EAS builds.
+
+## Google Play forms
+
+The live server must answer before Google reviews the app.
+
+| Form | Answer |
+| --- | --- |
+| Privacy policy | `https://api.<domain>/privacy` |
+| Delete account | `https://api.<domain>/delete-account`, and in the app: Profile, Delete my account |
+| Sign in details | `STORE_REVIEW_PHONE` and `STORE_REVIEW_CODE` from the server `.env`. First add that number as a worker |
+| Target audience | 18 and over |
+| Ads, government, financial, health | No |
+
+Data safety: data is encrypted on the way, people can ask for deletion, and nothing is
+sold. Collected and linked to the person: name, phone number, photo, photos and
+videos, precise location (optional, only while the app is in use), app activity,
+purchase history (membership), device ID (notifications), social account names,
+and the notes, visits and complaints people write. Voter records also hold address,
+religion, caste and political opinion, so declare race and ethnicity, and political
+or religious beliefs. Check these against the privacy page whenever either changes.
+
+## Updates without a new store release (OTA)
+
+Screens, texts and app logic can be sent straight to phones:
+
+```
+DOMAIN=<domain> sh deploy/ota.sh "what changed"
+```
+
+A phone downloads the update when the app opens and shows it the next time it opens.
+
+A new store build is still needed after changing anything native: a new native
+package, a permission, the icon or the Expo version. In that case also raise
+`runtimeVersion` in `apps/app/app.json` **and** `expo_runtime_version` in
+`apps/app/android/app/src/main/res/values/strings.xml` to the same new value, so
+old apps never receive an update they cannot run.

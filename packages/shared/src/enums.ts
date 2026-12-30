@@ -63,7 +63,6 @@ export const ConsentPurpose = z.enum([
   "data_processing",
   "social_linking",
   "content_resharing",
-  "team_posting",
   "location",
 ]);
 export type ConsentPurpose = z.infer<typeof ConsentPurpose>;

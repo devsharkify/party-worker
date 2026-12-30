@@ -246,7 +246,7 @@ export default function ShareScreen() {
         const localPath = await getCompositedVideoPath();
         setCompositing(false);
         const MediaLibrary = await import("expo-media-library");
-        const { status } = await MediaLibrary.requestPermissionsAsync();
+        const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status !== "granted") {
           setSaveToast(lang === "te" ? "గ్యాలరీ అనుమతి లేదు" : "Gallery permission denied");
           setTimeout(() => setSaveToast(null), 2800);
@@ -266,7 +266,7 @@ export default function ShareScreen() {
       try {
         const MediaLibrary = await import("expo-media-library");
         const FileSystem = await import("expo-file-system/legacy");
-        const { status } = await MediaLibrary.requestPermissionsAsync();
+        const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status === "granted") {
           const ext = imageUrl.includes(".jpg") || imageUrl.includes(".jpeg") ? "jpg" : "png";
           const dest = `${FileSystem.cacheDirectory}wa-status-${data.shareEventId}.${ext}`;
@@ -298,7 +298,7 @@ export default function ShareScreen() {
         setCompositing(true);
         const localPath = await getCompositedVideoPath();
         setCompositing(false);
-        mediaUrl = (await sendVideoFile(api, localPath)).url;
+        mediaUrl = (await sendVideoFile(api, localPath, { edit: { personal: true } })).url;
       }
 
       await Promise.all([
@@ -342,7 +342,7 @@ export default function ShareScreen() {
         setCompositing(true);
         const localPath = await getCompositedVideoPath();
         setCompositing(false);
-        mediaUrl = (await sendVideoFile(api, localPath)).url;
+        mediaUrl = (await sendVideoFile(api, localPath, { edit: { personal: true } })).url;
       }
 
       await api<{ published: boolean }>("/social/youtube/publish", {
@@ -509,7 +509,7 @@ export default function ShareScreen() {
     setSaveToast(null);
     try {
       const MediaLibrary = await import("expo-media-library");
-      const { status } = await MediaLibrary.requestPermissionsAsync();
+      const { status } = await MediaLibrary.requestPermissionsAsync(true);
       if (status !== "granted") {
         setSaveToast(lang === "te" ? "గ్యాలరీ అనుమతి లేదు" : "Gallery permission denied");
         setTimeout(() => setSaveToast(null), 2500);

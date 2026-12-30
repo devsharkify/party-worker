@@ -7,11 +7,14 @@ import { ACCOUNT_POSTS_QUEUE, AutoPublishService } from "./autopublish.service";
 /** How long the whole queue rests when the posting service says "too many". */
 const REST_MS = 10 * 60_000;
 
+/** One post every 45 s, about 80 an hour: spreads the posts out and stays under the posting service's 90. */
+const PACE_MS = 45_000;
+
 /**
  * One post at a time: every video is re-encoded for its worker, and other sites
  * share this server. BullMQ needs a `limiter` for rateLimit() to work.
  */
-@Processor(ACCOUNT_POSTS_QUEUE, { concurrency: 1, limiter: { max: 60, duration: 60_000 } })
+@Processor(ACCOUNT_POSTS_QUEUE, { concurrency: 1, limiter: { max: 1, duration: PACE_MS } })
 export class AutoPublishProcessor extends WorkerHost {
   private readonly log = new Logger(AutoPublishProcessor.name);
 

@@ -14,6 +14,7 @@ import type {
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ScoringService } from "../scoring/scoring.service";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 import { PushService } from "../push/push.service";
 import { OrgService } from "../org/org.service";
 import {
@@ -236,7 +237,7 @@ export class AdminService {
 
   /** List users with optional search/filter */
   async listUsers(opts: { search?: string; role?: string; orgUnitId?: string }): Promise<AdminUserRow[]> {
-    const where: Prisma.UserWhereInput = {};
+    const where: Prisma.UserWhereInput = { AND: [REAL_MEMBER] };
     if (opts.search?.trim()) {
       const s = opts.search.trim();
       where.OR = [

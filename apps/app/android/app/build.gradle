@@ -19,6 +19,10 @@ react {
     // works correctly with Expo projects.
     cliFile = new File(["node", "--print", "require.resolve('@expo/cli', { paths: [require.resolve('expo/package.json')] })"].execute(null, rootDir).text.trim())
     bundleCommand = "export:embed"
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        // On Windows the entry file is passed as a relative path, which Expo then looks for in the wrong folder.
+        extraPackagerArgs = ["--entry-file", entryFile.get().asFile.absolutePath]
+    }
 
     /* Folders */
      //   The root of your project, i.e. where "package.json" lives. Default is '../..'
@@ -104,15 +108,26 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // The real key lives outside this public repo. MYTRS_KEY_FILE names a properties
+        // file with storeFile, storePassword, keyAlias and keyPassword.
+        if (System.getenv('MYTRS_KEY_FILE')) {
+            def key = new Properties()
+            file(System.getenv('MYTRS_KEY_FILE')).withInputStream { key.load(it) }
+            release {
+                storeFile file(key.storeFile)
+                storePassword key.storePassword
+                keyAlias key.keyAlias
+                keyPassword key.keyPassword
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Without MYTRS_KEY_FILE this is a test build that Google Play refuses.
+            signingConfig System.getenv('MYTRS_KEY_FILE') ? signingConfigs.release : signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

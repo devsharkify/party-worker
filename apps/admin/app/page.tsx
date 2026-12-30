@@ -1282,7 +1282,7 @@ function CreativeCard({
               onClick={() => setIsPublishAllOpen((isOpen) => !isOpen)}
               className="rounded-lg bg-navy px-3 py-1 text-sm font-bold text-white transition hover:opacity-90"
             >
-              📣 Publish to all
+              📣 Send to all workers
             </button>
             <button
               disabled={igStatus === "posting" || igStatus === "posted"}
@@ -3018,6 +3018,18 @@ function PeopleSection() {
     }
   }
 
+  async function deleteUser(user: AdminUserRow) {
+    if (!confirm(`Delete the account of ${user.name} (${user.phone})? Do this only when they asked for it. This cannot be undone.`)) return;
+    try {
+      await api(`/admin/users/${user.id}`, { method: "DELETE" });
+      setUsers((cur) => cur ? cur.filter((u) => u.id !== user.id) : cur);
+      toast(`The account of ${user.name} is deleted.`, "success");
+      setEditing(null);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+
   /** One-click role change without opening the full edit modal. */
   async function quickSetRole(user: AdminUserRow, role: Role) {
     if (busyId) return;
@@ -3089,6 +3101,7 @@ function PeopleSection() {
           actorRole={actor?.role ?? "worker"}
           units={units}
           onSave={saveEdit}
+          onDelete={actor?.role === "hq_admin" && actor.id !== editing.id ? () => deleteUser(editing) : undefined}
           onClose={() => setEditing(null)}
         />
       ) : null}
@@ -3191,10 +3204,13 @@ function EditUserModal({
   actorRole,
   units,
   onSave,
+  onDelete,
   onClose,
 }: {
   user: AdminUserRow;
   actorRole: Role;
+  /** Only head office can delete, and never their own account here. */
+  onDelete?: () => Promise<void>;
   units: OrgUnitNode[];
   onSave: (dto: { role?: Role; orgUnitId?: string; name?: string; designation?: string | null }) => Promise<void>;
   onClose: () => void;
@@ -3284,7 +3300,16 @@ function EditUserModal({
             Phone: <span className="font-semibold">{user.phone}</span>
           </div>
         </div>
-        <div className="mt-5 flex justify-end gap-3">
+        <div className="mt-5 flex flex-wrap justify-end gap-3">
+          {onDelete ? (
+            <button
+              onClick={() => void onDelete()}
+              disabled={busy}
+              className="mr-auto rounded-lg px-2 py-2 font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+            >
+              Delete account
+            </button>
+          ) : null}
           <button
             onClick={onClose}
             className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-600 transition hover:bg-slate-50"

@@ -72,6 +72,42 @@ describe("AuthService.requestOtp", () => {
     expect(createArg.data.codeHash).toBe(sha256(codeArg));
   });
 
+  describe("store reviewer", () => {
+    const REVIEWER = "+919000099001";
+    const ask = async (user: unknown, phone = REVIEWER) => {
+      const prisma = {
+        otpChallenge: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },
+        user: { findUnique: vi.fn().mockResolvedValue(user) },
+      };
+      const otp = makeOtp();
+      const env = { ...baseEnv, ALLOW_TEST_LOGINS: "false", STORE_REVIEW_PHONE: REVIEWER, STORE_REVIEW_CODE: "480257" };
+      const res = await new AuthService(prisma as any, makeJwt() as any, otp as any, env).requestOtp(phone);
+      return { res, otp, codeHash: prisma.otpChallenge.create.mock.calls[0][0].data.codeHash };
+    };
+
+    it("signs in a plain worker with the fixed code, without an SMS or a hint", async () => {
+      const { res, otp, codeHash } = await ask({ role: "worker", voterAccessEnabled: false });
+      expect(otp.send).not.toHaveBeenCalled();
+      expect(codeHash).toBe(sha256("480257"));
+      expect(res.devHint).toBeUndefined();
+    });
+
+    it.each([
+      ["an admin", { role: "admin", voterAccessEnabled: false }],
+      ["a worker who can see voters", { role: "worker", voterAccessEnabled: true }],
+      ["a number that is not registered", null],
+    ])("never uses the fixed code for %s", async (_who, user) => {
+      const { otp, codeHash } = await ask(user);
+      expect(otp.send).toHaveBeenCalledTimes(1);
+      expect(codeHash).not.toBe(sha256("480257"));
+    });
+
+    it("never uses the fixed code for another number", async () => {
+      const { otp } = await ask({ role: "worker", voterAccessEnabled: false }, "+919876543210");
+      expect(otp.send).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("OTP_PROVIDER='fake' treats ALL numbers as test numbers (devHint, no send)", async () => {
     const prisma = {
       otpChallenge: { count: vi.fn().mockResolvedValue(0), create: vi.fn().mockResolvedValue({}) },

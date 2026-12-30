@@ -112,7 +112,7 @@ export function BannerShareModal({ item, visible, onClose, user }: Props) {
       }
 
       const { url: compositeUrl } = await api<{ key: string; url: string }>(
-        "/creatives/upload",
+        "/creatives/upload?personal=true",
         { method: "POST", body: fd },
       );
 

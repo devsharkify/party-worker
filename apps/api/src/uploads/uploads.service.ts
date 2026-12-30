@@ -27,6 +27,7 @@ import {
 } from "./video-tools";
 
 export interface FinishOptions extends VideoEdit {
+  personal?: boolean;
   coverSec?: number;
 }
 
@@ -194,9 +195,9 @@ export class UploadsService implements OnModuleInit, OnModuleDestroy {
     await grabCover(output, cover, Math.min(Math.max(0, wantedCover), Math.max(0, length - 0.2)));
     const finished = await probeVideo("mov", output);
 
-    const name = newId();
-    const video = await this.store(`creatives/${name}.mp4`, output, "video/mp4");
-    const thumbnail = await this.store(`creatives/${name}.jpg`, cover, "image/jpeg");
+    const name = `${options.personal ? `renders/${upload.userId}` : "creatives"}/${newId()}`;
+    const video = await this.store(`${name}.mp4`, output, "video/mp4");
+    const thumbnail = await this.store(`${name}.jpg`, cover, "image/jpeg");
     return {
       key: video.key,
       url: video.url,

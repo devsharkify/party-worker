@@ -1,7 +1,7 @@
 // Native: draws a design with Views, so view-shot can turn it into a picture.
 // The browser uses Poster.web.tsx (a canvas). Both read the same shared layout.
 import { forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, LinearGradient as SvgGradient, Polygon, Stop } from "react-native-svg";
@@ -208,8 +208,9 @@ function ZoneText({ zone, text, w, h, scale }: { zone: TemplateZone; text: strin
     {layers.map((layer, i) => (
     <View key={i} style={[StyleSheet.absoluteFill, { justifyContent: "center", paddingHorizontal: pad + stroke / 2, transform: [{ translateX: layer.x }, { translateY: layer.y }] }]}>
       <Text
-        numberOfLines={lines.length}
-        adjustsFontSizeToFit
+        // Android shrinks text with a fixed line height to almost nothing. fitText has already sized it.
+        numberOfLines={Platform.OS === "android" ? undefined : lines.length}
+        adjustsFontSizeToFit={Platform.OS !== "android"}
         allowFontScaling={false}
         style={{
           color: layer.color,

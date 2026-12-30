@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { loadEnv } from "../config/env";
 import type { PutResult, StorageProvider } from "./storage.provider";
@@ -57,6 +57,21 @@ export class R2StorageProvider implements StorageProvider {
       }),
     );
     return { key, url: this.publicUrl(key) };
+  }
+
+  async removeFolder(folder: string): Promise<void> {
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: `${folder}/`, ContinuationToken: token }),
+      );
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
+      if (keys.length) {
+        const gone = await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: keys, Quiet: true } }));
+        if (gone.Errors?.length) throw new Error(`${gone.Errors.length} files could not be deleted`);
+      }
+      token = page.NextContinuationToken;
+    } while (token);
   }
 
   publicUrl(key: string): string {

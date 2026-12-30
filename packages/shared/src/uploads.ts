@@ -13,6 +13,8 @@ export const finishUploadSchema = z.object({
   trimEndSec: z.number().positive().optional(),
   /** Moment of the original clip to use as the cover picture. */
   coverSec: z.number().min(0).optional(),
+  /** A video with the member's own banner. It is removed with their account. */
+  personal: z.boolean().optional(),
 });
 export type FinishUploadDto = z.infer<typeof finishUploadSchema>;
 

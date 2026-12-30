@@ -199,10 +199,11 @@ export class CreativesService {
     }));
   }
 
-  async storeUpload(buffer: Buffer, contentType: string) {
+  /** A picture of the member goes in their own folder, which is removed with their account. */
+  async storeUpload(buffer: Buffer, contentType: string, ownerId?: string) {
     const ext = EXT_BY_MIME[contentType];
     if (!ext) throw new BadRequestException(`Unsupported file type: ${contentType}`);
-    const key = `creatives/${newId()}.${ext}`;
+    const key = `${ownerId ? `renders/${ownerId}` : "creatives"}/${newId()}.${ext}`;
     return this.storage.put(key, buffer, contentType);
   }
 

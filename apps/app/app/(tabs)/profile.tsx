@@ -24,6 +24,7 @@ import type { ConsentState, MembershipCard, OrgMemberRow, ScoreSummary, SocialAc
 import { ConsentPurpose } from "@pw/shared";
 import { useAuth } from "../../src/auth/auth-context";
 import { useApi } from "../../src/hooks";
+import { API_URL } from "../../src/config";
 import { openRazorpayCheckout, type RazorpaySignature } from "../../src/lib/razorpay";
 import { setLanguage } from "../../src/i18n";
 import { PrimaryButton } from "../../src/components/ui";
@@ -70,7 +71,6 @@ const CONSENT_KEY: Record<ConsentPurpose, string> = {
   data_processing: "consent.dataProcessing",
   social_linking: "consent.socialLinking",
   content_resharing: "consent.contentResharing",
-  team_posting: "consent.teamPosting",
   location: "consent.location",
 };
 
@@ -163,7 +163,6 @@ export default function Profile() {
   const LP = {
     updated: { te: "ఫోటో అప్‌డేట్ అయింది", en: "Photo updated" },
     failed: { te: "ఫోటో అప్‌లోడ్ విఫలమైంది", en: "Photo upload failed" },
-    permission: { te: "గ్యాలరీ అనుమతి ఇవ్వండి", en: "Allow photo library access" },
     unreadable: { te: "ఆ ఫోటో చదవలేకపోయాం", en: "Could not read that image" },
   } as const;
   const lp = (k: keyof typeof LP) => LP[k][lang as "te" | "en"] ?? LP[k].en;
@@ -172,11 +171,6 @@ export default function Profile() {
     if (photoBusy) return;
     try {
       const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        toast.error(lp("permission"));
-        return;
-      }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: true,
@@ -1005,6 +999,15 @@ export default function Profile() {
         <Feather name="log-out" size={16} color={colors.danger} />
         <Text style={st.logoutText}>{t("common.logout")}</Text>
       </Pressable>
+
+      <View style={st.legalLinks}>
+        <Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)} accessibilityRole="link" style={st.legalLink}>
+          <Text style={st.legalLinkText}>{lang === "te" ? "గోప్యతా విధానం" : "Privacy policy"}</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push("/delete-account")} accessibilityRole="button" style={st.legalLink}>
+          <Text style={st.legalLinkText}>{lang === "te" ? "నా ఖాతాను తొలగించండి" : "Delete my account"}</Text>
+        </Pressable>
+      </View>
     </ScrollView>
   );
 }
@@ -1417,6 +1420,9 @@ const st = StyleSheet.create({
     padding: 14,
   },
   logoutText: { color: colors.danger, fontWeight: "700", fontSize: 16, fontFamily: fontFamily, lineHeight: lh(16) },
+  legalLinks: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 16, marginBottom: 20 },
+  legalLink: { minHeight: 48, justifyContent: "center", paddingHorizontal: 8 },
+  legalLinkText: { color: colors.textMuted, fontSize: 14, fontFamily, lineHeight: lh(14), textDecorationLine: "underline" },
   reachBestCard: {
     marginTop: 12,
     backgroundColor: colors.cardMuted,

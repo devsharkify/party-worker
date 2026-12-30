@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Patch, Post, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   updateProfileSchema,
@@ -11,8 +11,10 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { AccountDeletionService } from "./account-deletion.service";
 import { UsersService } from "./users.service";
 
+const deleteSchema = z.object({ confirm: z.literal(true) });
 const photoSchema = z.object({ dataUrl: z.string().min(16) });
 
 @ApiTags("users")
@@ -20,7 +22,10 @@ const photoSchema = z.object({ dataUrl: z.string().min(16) });
 @UseGuards(JwtAuthGuard)
 @Controller("users")
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly deletion: AccountDeletionService,
+  ) {}
 
   @Get("me")
   me(@CurrentUser() user: AuthUser) {
@@ -33,6 +38,11 @@ export class UsersController {
     @Body(new ZodValidationPipe(updateProfileSchema)) dto: UpdateProfileDto,
   ) {
     return this.users.updateProfile(user.id, dto);
+  }
+
+  @Delete("me")
+  remove(@CurrentUser() user: AuthUser, @Body(new ZodValidationPipe(deleteSchema)) _dto: { confirm: true }) {
+    return this.deletion.deleteAccount(user.id);
   }
 
   @Post("me/photo")

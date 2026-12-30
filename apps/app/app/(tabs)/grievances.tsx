@@ -210,8 +210,6 @@ function PhotoPicker({
   if (Platform.OS !== "web") {
     async function pickNative() {
       const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return;
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"] as any,
         allowsEditing: true,

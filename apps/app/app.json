@@ -3,7 +3,7 @@
     "name": "myTRS",
     "slug": "mytrs",
     "scheme": "mytrs",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -23,10 +23,18 @@
     },
     "android": {
       "package": "com.devsharkify.mytrs",
-      "versionCode": 4,
+      "versionCode": 5,
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/trs-logo-square.png",
-        "backgroundColor": "#E8A820"
+        "foregroundImage": "./assets/app-icon-foreground.png",
+        "backgroundColor": "#EDC748"
       },
       "intentFilters": [
         {
@@ -50,12 +58,13 @@
       "bundler": "metro",
       "output": "single"
     },
-    "runtimeVersion": "0.1.0",
+    "runtimeVersion": "0.2.0",
     "updates": {
       "url": "https://u.expo.dev/721cf13b-a21b-4187-8517-9621c379e0c9",
-      "enabled": false,
-      "checkAutomatically": "NEVER",
-      "fallbackToCacheTimeout": 0
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": { "expo-channel-name": "production" }
     },
     "plugins": [
       [

@@ -22,7 +22,6 @@ const PURPOSES: ConsentPurpose[] = [
   "data_processing",
   "social_linking",
   "content_resharing",
-  "team_posting",
   "location",
 ];
 
@@ -31,7 +30,6 @@ const LABELS: Record<ConsentPurpose, ConsentLabel> = {
   data_processing: { te: "డేటా ప్రాసెసింగ్", en: "Data processing" },
   social_linking: { te: "సోషల్ ఖాతా లింకింగ్", en: "Linking social accounts" },
   content_resharing: { te: "కంటెంట్ రీషేరింగ్", en: "Re-sharing content" },
-  team_posting: { te: "డిజిటల్ టీమ్ నా ఖాతాల్లో పోస్ట్ చేయవచ్చు", en: "Digital team may post on my accounts" },
   location: { te: "స్థానం", en: "Location" },
 };
 

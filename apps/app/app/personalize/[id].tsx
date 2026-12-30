@@ -164,6 +164,7 @@ export default function Personalize() {
         onProgress: (progress) => setVideoStatus({ label: `${making} ${Math.round(progress * 100)}%`, progress }),
       });
       const video = await sendVideoBlob(api, clip, {
+        edit: { personal: true },
         signal: cancel.signal,
         onStep: (step) => setVideoStatus({ label: uploadStepLabel(step, isTelugu), progress: step.progress }),
       });

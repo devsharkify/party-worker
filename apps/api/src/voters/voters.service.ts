@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { LEADER_ROLES, type Role } from "@pw/shared";
 import type { Prisma } from "@prisma/client";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { createOnce } from "../common/create-once";
 import { OrgService, rollUpCounts } from "../org/org.service";
@@ -706,7 +707,7 @@ export class VotersService {
     if (!scope.canGrant) throw new ForbiddenException("You cannot manage voter access.");
     const unitIds = await this.queryUnitIds(actor, orgUnitId);
     const members = await this.prisma.user.findMany({
-      where: unitIds ? { orgUnitId: { in: unitIds } } : {},
+      where: { ...REAL_MEMBER, ...(unitIds ? { orgUnitId: { in: unitIds } } : {}) },
       select: {
         id: true,
         name: true,

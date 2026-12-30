@@ -429,7 +429,8 @@ export class SocialService {
     creativeId: string,
     mediaUrlOverride?: string,
     socialAccountId?: string,
-    isClaimed = false,
+    /** The words the worker approved in the app; then the account's row is already taken for this post. */
+    approvedCaption?: string,
   ): Promise<{ published: boolean; remoteId: string }> {
     const creative = await this.prisma.creative.findUnique({ where: { id: creativeId } });
     if (!creative) throw new NotFoundException("Creative not found.");
@@ -437,7 +438,7 @@ export class SocialService {
     const render = await this.prisma.personalizedRender.findUnique({ where: { userId_creativeId: { userId, creativeId } } });
     // YouTube is always video → prefer the composited banner video, like the IG path.
     const mediaUrl = this.resolveMediaUrl(mediaUrlOverride ?? render?.cachedVideoUrl ?? render?.cachedUrl ?? creative.sourceKey);
-    const caption = this.captionFor(creative.captionVariants, user.preferredLanguage);
+    const caption = approvedCaption ?? this.captionFor(creative.captionVariants, user.preferredLanguage);
     const acct = socialAccountId
       ? await this.prisma.socialAccount.findFirst({ where: { id: socialAccountId, userId, platform: "youtube" } })
       : await this.prisma.socialAccount.findFirst({ where: { userId, platform: "youtube", isPrimary: true, connected: true } })
@@ -454,7 +455,7 @@ export class SocialService {
       throw new ForbiddenException("This YouTube channel is disabled in Postiz. Reconnect a different channel.");
     }
     const send = () => this.sendToYoutube(integrationId, mediaUrl, caption);
-    const remoteId = isClaimed ? await send() : await this.sendOnce(userId, creativeId, acct, send);
+    const remoteId = approvedCaption !== undefined ? await send() : await this.sendOnce(userId, creativeId, acct, send);
     return { published: true, remoteId };
   }
 
@@ -501,7 +502,7 @@ export class SocialService {
   }
 
   /**
-   * A post by hand takes the same row as "Publish to all", so the two can never
+   * A post by hand takes the same row as a post sent by the digital team, so the two can never
    * put one post on one account twice. After "check" a person has looked, so
    * they may send it again.
    */
@@ -513,14 +514,14 @@ export class SocialService {
   ): Promise<string> {
     const row = { creativeId, socialAccountId: acct.id };
     const { count: isNew } = await this.prisma.accountPost.createMany({
-      data: [{ ...row, userId, platform: acct.platform, status: "posting" }],
+      data: [{ ...row, userId, platform: acct.platform, status: "posting", approvedAt: new Date() }],
       skipDuplicates: true,
     });
     const { count: isTaken } = isNew
       ? { count: 1 }
       : await this.prisma.accountPost.updateMany({
           where: { ...row, status: { notIn: ["posting", "posted"] } },
-          data: { status: "posting", error: null },
+          data: { status: "posting", error: null, approvedAt: new Date() },
         });
     if (!isTaken) throw new ConflictException("This post is already on this account, or is being posted right now.");
 
@@ -673,7 +674,8 @@ export class SocialService {
     kind: "feed" | "story" | "reel" = "feed",
     mediaUrlOverride?: string,
     socialAccountId?: string,
-    isClaimed = false,
+    /** The words the worker approved in the app; then the account's row is already taken for this post. */
+    approvedCaption?: string,
   ): Promise<{ published: boolean; remoteId: string }> {
     const creative = await this.prisma.creative.findUnique({ where: { id: creativeId } });
     if (!creative) throw new NotFoundException("Creative not found.");
@@ -684,7 +686,7 @@ export class SocialService {
     // For videos, prefer the server-composited banner video; images use cachedUrl.
     const personalized = creative.type === "video" ? render?.cachedVideoUrl : render?.cachedUrl;
     const mediaUrl = this.resolveMediaUrl(mediaUrlOverride ?? personalized ?? creative.sourceKey);
-    const caption = this.captionFor(creative.captionVariants, user.preferredLanguage);
+    const caption = approvedCaption ?? this.captionFor(creative.captionVariants, user.preferredLanguage);
 
     const acct = socialAccountId
       ? await this.prisma.socialAccount.findFirst({ where: { id: socialAccountId, userId, platform: "instagram" } })
@@ -718,7 +720,7 @@ export class SocialService {
       }
     };
     // A story is gone in a day, so it does not count as the post of this account.
-    const remoteId = isClaimed || kind === "story" ? await send() : await this.sendOnce(userId, creativeId, acct, send);
+    const remoteId = approvedCaption !== undefined || kind === "story" ? await send() : await this.sendOnce(userId, creativeId, acct, send);
     // It is online now: a failed reach record must not look like a failed post.
     await this.upsertShareReachEvent(userId, creativeId, remoteId)
       .catch((e: Error) => this.log.error(`reach record for ${remoteId}: ${e.message}`));

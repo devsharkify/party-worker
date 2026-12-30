@@ -55,6 +55,15 @@ export class PushService {
     await this.dispatch(records.map((r) => r.token), { title, body, data });
   }
 
+  /** Push to all devices of many users, a page of users at a time. */
+  async pushToUsers(userIds: string[], title: string, body: string, data?: Record<string, string>): Promise<void> {
+    const PAGE = 500;
+    for (let i = 0; i < userIds.length; i += PAGE) {
+      const records = await this.prisma.deviceToken.findMany({ where: { userId: { in: userIds.slice(i, i + PAGE) } } });
+      await this.dispatch(records.map((r) => r.token), { title, body, data });
+    }
+  }
+
   /**
    * Push to every user in the org unit's SUBTREE (a creative targeted at a
    * constituency must reach the workers sitting in its booth-level units).

@@ -51,6 +51,16 @@ export class ImageKitStorageProvider implements StorageProvider {
     return { key, url };
   }
 
+  async removeFolder(folder: string): Promise<void> {
+    const auth = Buffer.from(`${this.env.IK_PRIVATE_KEY}:`).toString("base64");
+    const res = await fetch("https://api.imagekit.io/v1/folder/", {
+      method: "DELETE",
+      headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ folderPath: folder }),
+    });
+    if (!res.ok && res.status !== 404) throw new Error(`ImageKit folder delete failed (${res.status})`);
+  }
+
   publicUrl(key: string): string {
     const base = this.env.IK_URL_ENDPOINT!.replace(/\/$/, "");
     return `${base}/${key}`;

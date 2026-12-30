@@ -41,7 +41,7 @@ export const JOB_NAMES = {
   sentimentPulse: "sentiment-pulse",
   /** Volunteer surge detector: celebrate booth-level registration spikes — daily 08:00 IST. */
   volunteerSurge: "volunteer-surge",
-  /** "Publish to all": continue posts that a restart interrupted (every 10 min). */
+  /** "Send to all workers": continue posts that a restart interrupted (every 10 min). */
   accountPostRecover: "account-post-recover",
 } as const;
 

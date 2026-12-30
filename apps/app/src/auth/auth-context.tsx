@@ -27,6 +27,8 @@ interface AuthContextValue {
   requestOtp: (phone: string) => Promise<{ sent: boolean; devHint?: string }>;
   login: (phone: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Delete the account on the server, then forget it on this device. Throws if the server refuses. */
+  deleteAccount: () => Promise<void>;
   refreshUser: () => Promise<void>;
   setUser: (u: UserPublic) => void;
   api: <T>(path: string, opts?: RequestInit) => Promise<T>;
@@ -229,6 +231,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await clearSession();
   }, [rawFetch, clearSession]);
 
+  const deleteAccount = useCallback(async () => {
+    await api("/users/me", { method: "DELETE", body: JSON.stringify({ confirm: true }) });
+    await clearSession();
+  }, [api, clearSession]);
+
   const refreshUser = useCallback(async () => {
     setUser(await api<UserPublic>("/users/me"));
   }, [api]);
@@ -285,6 +292,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         requestOtp,
         login,
         logout,
+        deleteAccount,
         refreshUser,
         setUser,
         api,

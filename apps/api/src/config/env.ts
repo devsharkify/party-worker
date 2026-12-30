@@ -36,6 +36,12 @@ const EnvSchema = z.object({
   // range). MUST be unset/"false" in production — when off, every login goes
   // through the real SMS OTP provider with no backdoors.
   ALLOW_TEST_LOGINS: z.string().default("false"),
+  // One sign-in for the app-store reviewer, who cannot receive our SMS. It works only
+  // for this number, only as an ordinary worker without voter access. Blank = off.
+  /** Shown on the public privacy and account deletion pages. */
+  SUPPORT_EMAIL: z.union([z.literal(""), z.string().email()]).default(""),
+  STORE_REVIEW_PHONE: z.string().regex(/^(\+91[6-9]\d{9})?$/).default(""),
+  STORE_REVIEW_CODE: z.string().regex(/^(\d{6})?$/).default(""),
   // Authkey.io SMS (https://authkey.io) — used when OTP_PROVIDER=authkey.
   AUTHKEY_API_KEY: z.string().default(""),
   AUTHKEY_SID: z.string().default("35306"),
@@ -112,6 +118,9 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+const isEasyCode = (code: string): boolean =>
+  !code || /^(\d)\1+$/.test(code) || "01234567890".includes(code) || "09876543210".includes(code);
+
 /**
  * Settings that would leave a PRODUCTION deploy open or unable to log anyone in.
  * Returned as a list so an operator sees every problem at once.
@@ -138,6 +147,9 @@ export function productionProblems(env: Env): string[] {
     problems.push(
       "OTP_PROVIDER=whatsapp requires WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID.",
     );
+  }
+  if (env.STORE_REVIEW_PHONE && isEasyCode(env.STORE_REVIEW_CODE)) {
+    problems.push("STORE_REVIEW_PHONE needs a STORE_REVIEW_CODE of 6 digits that is hard to guess.");
   }
   if (env.PAYMENT_PROVIDER === "razorpay" && (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET)) {
     problems.push("PAYMENT_PROVIDER=razorpay requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");

@@ -19,13 +19,16 @@ import { PostingLimitError, PostingUnknownError, sendPost } from "../src/provide
 type Row = Record<string, unknown> & { id: string; status: string };
 
 function setup({ row = {}, creative = {}, account = { id: "acc" } as object | null, env = {} } = {}) {
-  const rows: Row[] = [{ id: "p1", status: "queued", creativeId: "c1", socialAccountId: "acc", userId: "u1", platform: "youtube", mediaUrl: null, ...row }];
-  const post = { id: "c1", title: "T", type: "video", published: true, sourceKey: "uploads/a.mp4", templateId: null, targetOrgUnitId: null, ...creative };
+  const rows: Row[] = [{ id: "p1", status: "queued", creativeId: "c1", socialAccountId: "acc", userId: "u1", platform: "youtube", mediaUrl: null, caption: "My words", approvedAt: new Date(), ...row }];
+  const post = { id: "c1", title: "T", type: "video", published: true, sourceKey: "uploads/a.mp4", templateId: null, targetOrgUnitId: null, extraCaptions: [] as string[], ...creative };
   const matches = (r: Row, where: Record<string, unknown>) => Object.entries(where).every(([k, v]) => typeof v === "object" || r[k] === v);
   const prisma = {
-    creative: { findUnique: vi.fn(async () => post) },
-    socialAccount: { findFirst: vi.fn(async () => account), findMany: vi.fn(async () => (account ? [{ id: "acc", userId: "u1", platform: "youtube" }] : [])) },
+    creative: { findUnique: vi.fn(async () => post), update: vi.fn() },
+    socialAccount: { findFirst: vi.fn(async () => account), findMany: vi.fn(async (_: any) => (account ? [{ id: "acc", userId: "u1", platform: "youtube", posts: [], ...account }] : [])), groupBy: vi.fn(async () => []) },
     accountPost: {
+      createMany: vi.fn(async (_: any) => ({ count: 1 })),
+      groupBy: vi.fn(async () => []),
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => ({ ...rows[0], creative: post })),
       findFirst: vi.fn(async () => null),
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: object }) => {
@@ -40,28 +43,28 @@ function setup({ row = {}, creative = {}, account = { id: "acc" } as object | nu
         return { count };
       }),
     },
-    user: { findUniqueOrThrow: vi.fn(async () => ({ name: "Ravi", designation: null, area: null, photoUrl: "http://evil.test/x.png", preferredLanguage: "en", orgUnit: { name: "Booth 1" } })) },
+    user: { findUnique: vi.fn(async (): Promise<object | null> => ({ id: "u1" })), findUniqueOrThrow: vi.fn(async () => ({ name: "Ravi", designation: null, area: null, photoUrl: "http://evil.test/x.png", preferredLanguage: "en", orgUnit: { name: "Booth 1" } })) },
     partySetting: { findUnique: vi.fn(async () => null) },
   };
   const social = { publishToYoutube: vi.fn(async () => ({ published: true, remoteId: "yt1" })), publishToInstagram: vi.fn(async () => ({ published: true, remoteId: "ig1" })) };
-  const storage = { publicUrl: (k: string) => `http://media.test/${k}`, put: vi.fn(async (key: string) => ({ key, url: `http://media.test/${key}` })) };
-  const push = { pushToUser: vi.fn(async () => undefined) };
+  const storage = { removeFolder: vi.fn(), publicUrl: (k: string) => `http://media.test/${k}`, put: vi.fn(async (key: string) => ({ key, url: `http://media.test/${key}` })) };
+  const push = { pushToUser: vi.fn(async (..._: unknown[]) => undefined), pushToUsers: vi.fn(async (..._: unknown[]) => undefined) };
   const creatives = { publish: vi.fn() };
-  const queue = { addBulk: vi.fn() };
+  const queue = { addBulk: vi.fn(), remove: vi.fn() };
   const service = new AutoPublishService(
     prisma as never, { getDescendantIds: vi.fn() } as never, { assertPublishable: vi.fn() } as never, creatives as never,
     social as never, push as never, storage as never, env as never, queue as never,
   );
   media.video.mockReset().mockResolvedValue(Buffer.from("v"));
   media.picture.mockReset().mockResolvedValue(Buffer.from("p"));
-  return { service, rows, social, push, storage, creatives, prisma };
+  return { service, rows, social, push, storage, creatives, prisma, queue };
 }
 
-describe("publish to all: one account", () => {
+describe("a post the worker approved", () => {
   it("makes the worker's own video, posts it on that account and tells the worker", async () => {
     const { service, rows, social, push } = setup();
     await service.postOne("p1");
-    expect(social.publishToYoutube).toHaveBeenCalledWith("u1", "c1", "http://media.test/renders/u1/c1_auto.mp4", "acc", true);
+    expect(social.publishToYoutube).toHaveBeenCalledWith("u1", "c1", "http://media.test/renders/u1/c1_auto.mp4", "acc", "My words");
     expect(rows[0]).toMatchObject({ status: "posted", remoteId: "yt1" });
     expect(push.pushToUser).toHaveBeenCalledOnce();
   });
@@ -78,11 +81,25 @@ describe("publish to all: one account", () => {
     expect(social.publishToYoutube).not.toHaveBeenCalled();
   });
 
-  it("does not post when the worker took back the permission", async () => {
+  it.each([{ approvedAt: null }, { caption: null }])("never posts without the worker's tap: %o", async (row) => {
+    const { service, rows, social } = setup({ row });
+    await service.postOne("p1");
+    expect(social.publishToYoutube).not.toHaveBeenCalled();
+    expect(rows[0]!.status).toBe("failed");
+  });
+
+  it("tells the worker when it did not go up", async () => {
+    const { service, social, push } = setup();
+    social.publishToYoutube.mockRejectedValueOnce(new Error("token expired"));
+    await service.postOne("p1");
+    expect(push.pushToUser.mock.calls[0]).toEqual(["u1", expect.stringMatching(/did not go up/), "T", expect.anything()]);
+  });
+
+  it("does not post when the worker disconnected the account", async () => {
     const { service, rows, social } = setup({ account: null });
     await service.postOne("p1");
     expect(social.publishToYoutube).not.toHaveBeenCalled();
-    expect(rows[0]).toMatchObject({ status: "failed", error: expect.stringMatching(/no longer allows/) });
+    expect(rows[0]).toMatchObject({ status: "failed", error: expect.stringMatching(/disconnected/) });
   });
 
   it("does not post when HQ took the post back", async () => {
@@ -112,7 +129,15 @@ describe("publish to all: one account", () => {
   it("sends a poster to Instagram as a feed picture", async () => {
     const { service, social } = setup({ row: { platform: "instagram" }, creative: { type: "image" } });
     await service.postOne("p1");
-    expect(social.publishToInstagram).toHaveBeenCalledWith("u1", "c1", "feed", "http://media.test/renders/u1/c1_auto.jpg", "acc", true);
+    expect(social.publishToInstagram).toHaveBeenCalledWith("u1", "c1", "feed", "http://media.test/renders/u1/c1_auto.jpg", "acc", "My words");
+  });
+
+  it("sends nothing and keeps no file when the worker deleted their account meanwhile", async () => {
+    const { service, social, prisma, storage } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce(null);
+    await service.postOne("p1");
+    expect(storage.removeFolder).toHaveBeenCalledWith("renders/u1");
+    expect(social.publishToYoutube).not.toHaveBeenCalled();
   });
 });
 
@@ -126,6 +151,42 @@ describe("publish to all: stop and restarts", () => {
     await service.postOne("p1");
     expect(prisma.accountPost.deleteMany).toHaveBeenCalled();
     expect(rows).toHaveLength(0);
+  });
+
+  it("does not offer a post again that was taken back and then failed", async () => {
+    const { service, rows, social, push } = setup();
+    social.publishToYoutube.mockImplementationOnce(async () => {
+      rows[0]!.isStopped = true;
+      throw new Error("token expired");
+    });
+    await service.postOne("p1");
+    expect(rows).toHaveLength(0);
+    expect(push.pushToUser).not.toHaveBeenCalled();
+  });
+
+  it("does not send a post that was taken back just before sending", async () => {
+    const { service, rows, social } = setup({ row: { isStopped: true } });
+    await service.postOne("p1");
+    expect(social.publishToYoutube).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+
+  it("does not turn a post the worker made by hand meanwhile into a failed one", async () => {
+    const { service, rows, push } = setup();
+    media.video.mockImplementationOnce(async () => {
+      rows[0]!.status = "posted";
+      throw new Error("ffmpeg stopped");
+    });
+    await service.postOne("p1");
+    expect(rows[0]!.status).toBe("posted");
+    expect(push.pushToUser).not.toHaveBeenCalled();
+  });
+
+  it("clears the line when the office takes the post back", async () => {
+    const { service, prisma, queue } = setup();
+    prisma.accountPost.findMany.mockResolvedValueOnce([{ id: "p1" }] as never);
+    await service.stop("c1");
+    expect(queue.remove).toHaveBeenCalledWith("p1");
   });
 
   it("does not post when Stop took the row away while the video was being made", async () => {
@@ -191,18 +252,41 @@ describe("a post by hand and publish to all never double up", () => {
   });
 });
 
-describe("publish to all: start", () => {
-  it("does not publish anything when no worker allowed it", async () => {
+const NOTHING_EXTRA = { youtube: true };
+describe("send to all workers", () => {
+  it("only offers the post: nothing is queued or posted until a worker taps", async () => {
+    const { service, prisma, queue, social, push } = setup();
+    await service.start("c1", NOTHING_EXTRA);
+    expect(prisma.accountPost.createMany.mock.calls[0]![0].data).toEqual([
+      { creativeId: "c1", socialAccountId: "acc", userId: "u1", platform: "youtube" }, // the database default is "offered"
+    ]);
+    expect(queue.addBulk).not.toHaveBeenCalled();
+    expect(social.publishToYoutube).not.toHaveBeenCalled();
+    expect(push.pushToUsers).toHaveBeenCalledWith(["u1"], expect.any(String), expect.any(String), expect.anything());
+  });
+
+  it("does not offer or notify twice, also when the worker said no", async () => {
+    const { service, prisma, push } = setup({ account: { id: "acc", posts: [{ id: "p1" }] } });
+    await service.start("c1", NOTHING_EXTRA);
+    expect(prisma.accountPost.createMany.mock.calls[0]![0].data).toEqual([]);
+    expect(push.pushToUsers.mock.calls[0]![0]).toEqual([]);
+  });
+
+  it("leaves YouTube out unless the office asks for it", async () => {
+    const { service, prisma } = setup();
+    await service.start("c1", { youtube: false });
+    expect(prisma.socialAccount.findMany.mock.calls[0]![0].where.AND[1]).toEqual({ platform: "instagram" });
+  });
+
+  it("does not publish anything when no worker has an account", async () => {
     const { service, creatives } = setup({ account: null });
-    await expect(service.start("c1")).rejects.toThrow(/No worker/);
+    await expect(service.start("c1", NOTHING_EXTRA)).rejects.toThrow(/No worker/);
     expect(creatives.publish).not.toHaveBeenCalled();
   });
-});
 
-describe("publish to all: a server without a posting account", () => {
-  it("says so instead of pretending the posts went out", async () => {
+  it("says so on a server without a posting account, instead of pretending", async () => {
     const { service, creatives } = setup({ env: { NODE_ENV: "production", INSTAGRAM_PROVIDER: "mock" } });
-    await expect(service.start("c1")).rejects.toThrow(/not set up/);
+    await expect(service.start("c1", NOTHING_EXTRA)).rejects.toThrow(/not set up/);
     expect(creatives.publish).not.toHaveBeenCalled();
   });
 });

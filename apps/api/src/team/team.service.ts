@@ -24,6 +24,7 @@ import {
   type Role,
   DEFAULT_LANGUAGE,
 } from "@pw/shared";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
 import { ScoringService } from "../scoring/scoring.service";
@@ -278,7 +279,7 @@ export class TeamService {
     await this.assertCanManageUnit(actor, orgUnitId);
     const ids = subtree ? await this.org.getDescendantIds(orgUnitId) : [orgUnitId];
     const users = await this.prisma.user.findMany({
-      where: { orgUnitId: { in: ids } },
+      where: { orgUnitId: { in: ids }, ...REAL_MEMBER },
       include: { orgUnit: true },
       orderBy: [{ lifetimeReputation: "desc" }],
     });

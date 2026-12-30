@@ -158,11 +158,6 @@ function PhotoGateModal() {
     if (busy) return;
     try {
       const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        toast.error("Allow photo access in your phone settings.");
-        return;
-      }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"] as any,
         allowsEditing: true,

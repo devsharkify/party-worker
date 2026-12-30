@@ -154,7 +154,7 @@ function ShareSheet({
       try {
         const MediaLibrary = await import("expo-media-library");
         const FileSystem = await import("expo-file-system/legacy");
-        const { status } = await MediaLibrary.requestPermissionsAsync();
+        const { status } = await MediaLibrary.requestPermissionsAsync(true);
         if (status === "granted") {
           const dest = `${FileSystem.cacheDirectory}wa-status-news.jpg`;
           await FileSystem.downloadAsync(item.imageUrl, dest);

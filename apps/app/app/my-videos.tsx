@@ -52,7 +52,7 @@ async function downloadUrl(url: string, filename: string, lang: "te" | "en") {
     try {
       const MediaLibrary = await import("expo-media-library");
       const FileSystem = await import("expo-file-system/legacy");
-      const { status } = await MediaLibrary.requestPermissionsAsync();
+      const { status } = await MediaLibrary.requestPermissionsAsync(true);
       if (status !== "granted") {
         toast.error(L.permission[lang]);
         return;

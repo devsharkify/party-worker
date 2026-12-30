@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -29,6 +30,7 @@ import type { AuthUser } from "../auth/auth.types";
 import { RolesGuard } from "../auth/roles.guard";
 import { Roles } from "../auth/roles.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { AccountDeletionService } from "../users/account-deletion.service";
 import { AdminService } from "./admin.service";
 
 @ApiTags("admin")
@@ -37,7 +39,10 @@ import { AdminService } from "./admin.service";
 @Roles("hq_admin", "state_admin")
 @Controller("admin")
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly deletion: AccountDeletionService,
+  ) {}
 
   @Get("stats")
   stats(): Promise<AdminStats> {
@@ -96,6 +101,14 @@ export class AdminController {
     @Body(new ZodValidationPipe(adminUpdateUserSchema)) dto: AdminUpdateUserDto,
   ): Promise<AdminUserRow> {
     return this.admin.updateUser(actor, id, dto);
+  }
+
+  /** Delete an account for a member who asked for it but cannot sign in. */
+  @Delete("users/:id")
+  @Roles("hq_admin")
+  deleteUser(@CurrentUser() actor: AuthUser, @Param("id") id: string): Promise<{ deleted: true }> {
+    if (id === actor.id) throw new BadRequestException("Delete your own account from the app.");
+    return this.deletion.deleteAccount(id);
   }
 
   /** Create a news item */

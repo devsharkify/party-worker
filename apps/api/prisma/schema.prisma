@@ -93,7 +93,6 @@ enum ConsentPurpose {
   data_processing
   social_linking
   content_resharing
-  team_posting // the digital team may post on my connected accounts
   location
 }
 
@@ -338,6 +337,7 @@ model Creative {
   templateId      String?
   template        Template?    @relation(fields: [templateId], references: [id])
   captionVariants Json
+  extraCaptions   String[] @default([]) // more captions by the digital team; workers start from different ones
   languages       Language[]
   // Rapid-response flag: pushes to ALL workers on publish, pinned in the feed.
   isBreaking      Boolean      @default(false)
@@ -373,11 +373,13 @@ model Creative {
 }
 
 enum AccountPostStatus {
-  queued
+  offered // ready for the worker, who has not tapped Post yet; nothing goes out from here
+  skipped // the worker said no; not offered again
+  queued // the worker tapped Post
   making // the worker's own banner is being put on it
   posting
   posted
-  failed // did not go out; "Publish to all" tries it again
+  failed // did not go out; the worker can tap Post again
   check // may have gone out; a person must look before it is sent again
 }
 
@@ -392,7 +394,9 @@ model AccountPost {
   userId          String
   user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   platform        SocialPlatform
-  status          AccountPostStatus @default(queued)
+  status          AccountPostStatus @default(offered)
+  caption         String? // the words the worker approved
+  approvedAt      DateTime? // when the worker tapped Post
   mediaUrl        String?
   remoteId        String?
   error           String?
@@ -404,6 +408,7 @@ model AccountPost {
   @@unique([creativeId, socialAccountId])
   @@index([creativeId, status])
   @@index([status, updatedAt])
+  @@index([userId, status])
 }
 
 model PersonalizedRender {

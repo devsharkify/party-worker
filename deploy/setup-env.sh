@@ -25,10 +25,17 @@ JWT_REFRESH_SECRET=$(secret)
 SOCIAL_TOKEN_ENC_KEY=$(secret)
 CF_WEBHOOK_SECRET=$(secret)
 
+# Shown on the public privacy and account deletion pages. Google needs a working address here.
+SUPPORT_EMAIL=
+
 # Fill this in. The API refuses to start without a real sign-in provider.
 ALLOW_TEST_LOGINS=false
 OTP_PROVIDER=authkey
 AUTHKEY_API_KEY=
+# Sign-in for the Google Play reviewer. Add this number as a worker in the dashboard,
+# without voter access, and give Google the number and the code. Empty both to switch off.
+STORE_REVIEW_PHONE=+919000099001
+STORE_REVIEW_CODE=$(shuf -i 100000-999999 -n 1 --random-source=/dev/urandom)
 
 # Optional
 PUSH_PROVIDER=expo

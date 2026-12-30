@@ -15,7 +15,6 @@ const CONSENT_KEY: Record<ConsentPurpose, string> = {
   data_processing: "consent.dataProcessing",
   social_linking: "consent.socialLinking",
   content_resharing: "consent.contentResharing",
-  team_posting: "consent.teamPosting",
   location: "consent.location",
 };
 

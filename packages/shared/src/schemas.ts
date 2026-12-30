@@ -46,6 +46,20 @@ export type RefreshDto = z.infer<typeof refreshSchema>;
 export const captionVariantsSchema = z.record(Language, z.string().max(2200));
 export type CaptionVariants = z.infer<typeof captionVariantsSchema>;
 
+const captionSchema = z.string().trim().min(1).max(2200); // Instagram's limit
+/** The digital team sends a post to all workers. */
+export const sendToWorkersSchema = z.object({
+  youtube: z.boolean().default(false),
+  extraCaptions: z.array(captionSchema).max(5).optional(),
+});
+export type SendToWorkersDto = z.infer<typeof sendToWorkersSchema>;
+/** The worker taps Post. */
+export const approvePostSchema = z.object({
+  caption: captionSchema,
+  accountIds: z.array(z.string().min(1)).min(1).max(20),
+});
+export type ApprovePostDto = z.infer<typeof approvePostSchema>;
+
 // --- Template designer zones ---
 const hexColor = z.string().regex(/^#([0-9a-f]{6}|[0-9a-f]{8})$/i, "Use a colour like #0B1F3A");
 

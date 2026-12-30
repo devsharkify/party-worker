@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
@@ -141,14 +142,14 @@ export class CreativesController {
     "state_admin",
     "hq_admin",
   )
-  async upload(@Req() req: FastifyRequest) {
+  async upload(@CurrentUser() user: AuthUser, @Req() req: FastifyRequest, @Query("personal") personal?: string) {
     const file = await (req as any).file();
     if (!file) throw new BadRequestException("No file uploaded");
     if (!CreativesController.UPLOAD_MIME_WHITELIST.has(file.mimetype)) {
       throw new BadRequestException(`Unsupported file type: ${file.mimetype}`);
     }
     const buffer: Buffer = await file.toBuffer();
-    return this.creatives.storeUpload(buffer, file.mimetype);
+    return this.creatives.storeUpload(buffer, file.mimetype, personal === "true" ? user.id : undefined);
   }
 
   @Post()

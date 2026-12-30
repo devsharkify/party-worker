@@ -44,7 +44,6 @@ const L = {
   tooBig: { te: "వీడియో 500 MB కంటే తక్కువ ఉండాలి", en: "Choose a video under 500 MB" },
   cancelled: { te: "పంపడం ఆపబడింది", en: "Sending stopped" },
   cancel: { te: "ఆపండి", en: "Cancel" },
-  noPermission: { te: "ఫోటోల అనుమతి ఇవ్వండి (ఫోన్ సెట్టింగ్స్)", en: "Allow photo access in your phone settings" },
   pickerFailed: { te: "గ్యాలరీ తెరవలేకపోయాం", en: "Could not open your gallery" },
   mySubs: { te: "నా సమర్పణలు చూడండి", en: "View my submissions" },
 };
@@ -110,8 +109,6 @@ export default function SubmitContentScreen() {
   async function pickNative() {
     try {
       const ImagePicker = await import("expo-image-picker");
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return toast.error(ll("noPermission"));
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images", "videos"],
         quality: 0.9,

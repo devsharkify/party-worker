@@ -7,7 +7,7 @@ import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { Skeleton as MotiSkeleton } from "moti/skeleton";
-import type { FeedItem, MissionView, UserPublic } from "@pw/shared";
+import type { FeedItem, MissionView, ReadyPost, UserPublic } from "@pw/shared";
 import { useApi } from "../../src/hooks";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
@@ -161,6 +161,25 @@ function HomeHeader({ user, te }: { user: UserPublic | null; te: boolean }) {
   );
 }
 
+/** Posts from the digital team that wait for this worker's tap. */
+function ReadyPostsLink({ posts, te }: { posts: ReadyPost[]; te: boolean }) {
+  const router = useRouter();
+  const count = posts.filter((p) => p.accounts.some((a) => a.state === "ready" || a.state === "failed")).length;
+  if (!count) return null;
+  return (
+    <Pressable onPress={() => router.push("/ready-posts")} accessibilityRole="button" style={({ pressed }) => [st.ready, pressed && { opacity: 0.85 }]}>
+      <Feather name="send" size={20} color={colors.primary} />
+      <View style={{ flex: 1 }}>
+        <Text style={st.readyTitle}>
+          {te ? `${count} పోస్టులు మీ కోసం సిద్ధం` : `${count} ${count === 1 ? "post is" : "posts are"} ready for you`}
+        </Text>
+        <Text style={st.readySub}>{te ? "చూసి, పోస్ట్ నొక్కండి" : "Check it and tap Post"}</Text>
+      </View>
+      <Feather name="chevron-right" size={20} color={colors.primary} />
+    </Pressable>
+  );
+}
+
 function PostersTitle({ count, te }: { count: number; te: boolean }) {
   return (
     <View style={st.sectionRow}>
@@ -182,6 +201,7 @@ export default function Feed() {
   const { user } = useAuth();
   const { data, loading, refreshing, error, reload, refresh } = useApi<FeedItem[]>("/feed");
   const { data: missions } = useApi<MissionView[]>("/missions");
+  const { data: readyPosts } = useApi<ReadyPost[]>("/ready-posts");
   const { data: crisisAlerts } = useApi<{ id: string; title: string; message: string }[]>("/crisis/active");
   const isOnline = useIsOnline();
 
@@ -286,6 +306,7 @@ export default function Feed() {
         ListHeaderComponent={
           <>
             <HomeHeader user={user} te={te} />
+            {readyPosts ? <ReadyPostsLink posts={readyPosts} te={te} /> : null}
             {missions && missions.length > 0 ? <MissionBanner missions={missions} /> : null}
             <PostersTitle count={items.length} te={te} />
           </>
@@ -319,6 +340,20 @@ export default function Feed() {
 }
 
 const st = StyleSheet.create({
+  ready: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginHorizontal: EDGE,
+    marginTop: 16,
+    padding: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    backgroundColor: colors.card,
+  },
+  readyTitle: { fontFamily, fontSize: 15, lineHeight: lh(15), fontWeight: "700", color: colors.text },
+  readySub: { fontFamily, fontSize: 13, lineHeight: lh(13), color: colors.textMuted },
   fill: { flex: 1, backgroundColor: colors.bg },
   list: { flex: 1 },
   // Same width as the tiles on a tablet or computer.

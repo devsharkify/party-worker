@@ -51,6 +51,17 @@ export class AuthService {
     return normalized === this.ADMIN_BYPASS_PHONE;
   }
 
+  /** The store reviewer's number skips the SMS, as long as it is a plain worker account. */
+  private async isStoreReviewer(phone: string): Promise<boolean> {
+    const { STORE_REVIEW_PHONE, STORE_REVIEW_CODE } = this.env;
+    if (!STORE_REVIEW_PHONE || !STORE_REVIEW_CODE || phone !== STORE_REVIEW_PHONE) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { phone },
+      select: { role: true, voterAccessEnabled: true },
+    });
+    return user?.role === "worker" && !user.voterAccessEnabled;
+  }
+
   async requestOtp(phone: string): Promise<{ sent: true; devHint?: string }> {
     // Hardcoded admin bypass (demo only)
     if (this.isAdminBypass(phone)) {
@@ -87,7 +98,9 @@ export class AuthService {
       }
     }
 
-    const code = isTestNumber ? this.env.DEV_OTP_CODE : genOtpCode();
+    const isReviewer = !isTestNumber && (await this.isStoreReviewer(phone));
+    const fixedCode = isReviewer ? this.env.STORE_REVIEW_CODE : this.env.DEV_OTP_CODE;
+    const code = isTestNumber || isReviewer ? fixedCode : genOtpCode();
 
     await this.prisma.otpChallenge.create({
       data: { phone, codeHash: sha256(code), expiresAt: new Date(Date.now() + 5 * 60_000) },
@@ -100,7 +113,7 @@ export class AuthService {
      * Providers throw when delivery fails, so the user is told to retry
      * instead of waiting for a code that never comes.
      */
-    if (!isTestNumber) {
+    if (!isTestNumber && !isReviewer) {
       try {
         await this.otp.send(phone, code);
       } catch (e) {

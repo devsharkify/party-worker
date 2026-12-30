@@ -4,6 +4,7 @@ import { CommonModule } from "./common/common.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ProvidersModule } from "./providers/providers.module";
 import { AuthModule } from "./auth/auth.module";
+import { LegalController } from "./legal/legal.controller";
 import { UsersModule } from "./users/users.module";
 import { OrgModule } from "./org/org.module";
 import { ScoringModule } from "./scoring/scoring.module";
@@ -102,6 +103,6 @@ import { AppController } from "./app.controller";
     BoothHealthModule,
     ManifestoModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, LegalController],
 })
 export class AppModule {}

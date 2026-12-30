@@ -459,10 +459,15 @@ export interface NewsItem {
   orgUnitName: string | null;
 }
 
-/** "Publish to all" on one platform, counted in accounts. */
+/** "Send to all workers" on one platform, counted in accounts. */
 export interface AutoPublishCount {
-  /** Would get the post when the button is pressed (never sent, or failed before). */
+  /** Would get the post when the button is pressed. */
   ready: number;
+  /** The worker has it and has not tapped Post yet. */
+  offered: number;
+  /** The worker said no. */
+  skipped: number;
+  /** Tapped, and in line to go up. */
   waiting: number;
   posted: number;
   failed: number;
@@ -473,8 +478,8 @@ export interface AutoPublishCount {
 export interface AutoPublishStatus {
   instagram: AutoPublishCount;
   youtube: AutoPublishCount;
-  /** Connected accounts whose worker has not allowed the digital team to post. */
-  notAllowed: number;
+  /** More captions by the digital team, next to the post's own. */
+  extraCaptions: string[];
   problems: {
     id: string;
     name: string;
@@ -483,4 +488,27 @@ export interface AutoPublishStatus {
     needsCheck: boolean;
     error: string;
   }[];
+}
+
+export interface ReadyPostAccount {
+  id: string;
+  platform: "instagram" | "youtube";
+  handle: string | null;
+  /** full = reached today's limit, try tomorrow; waiting = tapped and in line */
+  state: "ready" | "failed" | "waiting" | "full";
+  error: string | null;
+}
+
+/** A post the digital team made ready; it goes out only when the worker taps Post. */
+export interface ReadyPost {
+  creativeId: string;
+  title: string;
+  type: CreativeType;
+  sourceUrl: string;
+  thumbnailUrl: string | null;
+  template: RenderTemplate | null;
+  leaderPhotoUrl: string | null;
+  /** Never empty; the first one is this worker's suggestion. */
+  captions: string[];
+  accounts: ReadyPostAccount[];
 }
