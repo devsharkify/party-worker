@@ -117,12 +117,6 @@ function wrap(text: string, fits: (line: string) => boolean): string[] {
   });
 }
 
-/** Where a phone cannot measure text: a safe guess. Telugu vowel signs sit on the letter, so they add no width. */
-export function guessTextWidth(text: string, size: number): number {
-  const letters = text.replace(/\p{M}/gu, "");
-  return [...letters].reduce((sum, ch) => sum + (ch.codePointAt(0)! > 0x2ff ? 0.78 : 0.56), 0) * size;
-}
-
 export interface CoverCrop { sx: number; sy: number; sw: number; sh: number }
 
 /** Portraits are cropped mostly from the bottom, so a tall photo never loses the head. */

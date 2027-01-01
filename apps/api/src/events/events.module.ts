@@ -12,6 +12,6 @@ import { EventPlanService } from "./event-plan.service";
   imports: [SecurityModule, OrgModule, ScoringModule, PushModule],
   providers: [EventsService, EventPlanService],
   controllers: [EventsController, EventPlanController],
-  exports: [EventsService],
+  exports: [EventPlanService, EventsService],
 })
 export class EventsModule {}

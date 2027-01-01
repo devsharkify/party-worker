@@ -22,6 +22,8 @@ import { saveVoterEdit } from "../../src/lib/voter-edits";
 import { cachedGet, readCache } from "../../src/lib/local-cache";
 import { isOffline } from "../../src/lib/api-error";
 import { voterSlipText, whatsappLink } from "../../src/lib/voter-slip";
+import { canPrintSlips } from "../../src/lib/slip-printer";
+import { PrintSlips } from "../../src/components/PrintSlips";
 import { StateView } from "../../src/components/StateView";
 import { SkeletonBlock } from "../../src/components/Skeleton";
 import { FamilyMemberRow } from "../../src/components/FamilyMemberRow";
@@ -72,6 +74,7 @@ export default function VoterDetailScreen() {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [slipVoters, setSlipVoters] = useState<Voter[]>();
   const [locBusy, setLocBusy] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
 
@@ -352,6 +355,33 @@ export default function VoterDetailScreen() {
               {lang === "te" ? "ఓటరు స్లిప్ WhatsApp లో పంపండి" : "Send voter slip on WhatsApp"}
             </Text>
           </Pressable>
+          {canPrintSlips ? (
+            <>
+              <Pressable
+                onPress={() => setSlipVoters([voter])}
+                accessibilityRole="button"
+                style={({ pressed }) => [st.slipBtn, pressed && { opacity: 0.8 }]}
+              >
+                <Feather name="printer" size={15} color={colors.primary} />
+                <Text style={st.slipBtnText}>{lang === "te" ? "ఓటరు స్లిప్ ప్రింట్ చేయండి" : "Print voter slip"}</Text>
+              </Pressable>
+              {family.length > 0 ? (
+                <Pressable
+                  onPress={() => setSlipVoters([voter, ...family])}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [st.slipBtn, pressed && { opacity: 0.8 }]}
+                >
+                  <Feather name="printer" size={15} color={colors.primary} />
+                  <Text style={st.slipBtnText}>
+                    {lang === "te" ? `కుటుంబం మొత్తానికి ప్రింట్ (${family.length + 1})` : `Print for the whole family (${family.length + 1})`}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : null}
+          {slipVoters ? (
+            <PrintSlips voters={slipVoters} boothId={voter.boothId ?? ""} boothName={boothName} isTelugu={lang === "te"} onClose={() => setSlipVoters(undefined)} />
+          ) : null}
 
           {saveError ? <Text style={st.saveError}>⚠️ {saveError}</Text> : null}
 

@@ -46,13 +46,13 @@ export function privacyPage({ supportEmail, webAppUrl }: LegalPageOptions): stri
       "<b>You:</b> your name, mobile number, photo, area, party role, language, and the skills and notes you add to your profile.",
       "<b>Your social accounts, if you link them:</b> the account name and the permission to post. We never see your password. Nothing is posted until you tap Post.",
       "<b>Location, only if you allow it:</b> to set your constituency, to check you in at events, to add a place to a complaint or a voter visit, and to show leaders where you are while you are on field duty. The app does not read your location in the background.",
-      "<b>Photos and videos you choose</b> for your banner, events, complaints or content you send.",
+      "<b>Photos and videos you choose</b> for your banner, event albums, complaints or content you send.",
       "<b>What you do in the app:</b> shares, points, event replies, poll answers, tasks and the reach of your links.",
       "<b>Membership payments:</b> amount, date and reference. Card and UPI details go to the payment company, not to us.",
       "<b>Technical data:</b> your internet address, used to stop misuse of sign-in. When someone opens a link you shared, we keep a scrambled code made from their internet address and browser, only to count each person once.",
       "<b>Your phone's notification address</b>, so we can send you alerts.",
     ])}
-<h2>Voters and citizens</h2><p>Workers with permission can see voter list details and record visits, surveys and complaints. These can include a person's name, phone number, address, religion, caste and political opinion. Only workers given access can open the voter list, and the app records who opened it. Visits, contacts and complaints are seen by the workers and leaders of that area. A voter or citizen can ask us to show, correct or remove what we hold.</p>
+<h2>Voters and citizens</h2><p>For MLC elections, workers can also note the name and mobile number of graduates and teachers who agree to it, whether they support the party, whether they are on the MLC voter list, whether they have voted, and a short note. They can ask the worker to remove this at any time.</p><p>Workers with permission can see voter list details and record visits, surveys and complaints. These can include a person's name, phone number, address, religion, caste and political opinion. Only workers given access can open the voter list, and the app records who opened it. Visits, contacts and complaints are seen by the workers and leaders of that area. A voter or citizen can ask us to show, correct or remove what we hold.</p>
 <h2>Why we use it</h2>${list([
       "To sign you in and run the app.",
       "To put your name and photo on the banners you share.",

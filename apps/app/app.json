@@ -58,7 +58,7 @@
       "bundler": "metro",
       "output": "single"
     },
-    "runtimeVersion": "0.2.0",
+    "runtimeVersion": "0.3.0",
     "updates": {
       "url": "https://u.expo.dev/721cf13b-a21b-4187-8517-9621c379e0c9",
       "enabled": true,

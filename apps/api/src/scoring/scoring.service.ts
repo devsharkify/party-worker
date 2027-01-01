@@ -240,7 +240,7 @@ export class ScoringService {
   async getPool(userId: string): Promise<PoolView> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const cohort = await this.prisma.user.findMany({
-      where: { leagueTier: user.leagueTier },
+      where: { leagueTier: user.leagueTier, ...REAL_MEMBER },
       orderBy: [{ weeklyLeaguePoints: "desc" }, { lifetimeReputation: "desc" }],
       take: POOL.SIZE,
       select: { id: true, name: true, photoUrl: true, tier: true, weeklyLeaguePoints: true, isVerified: true },
@@ -290,6 +290,7 @@ export class ScoringService {
     // Snapshot ALL cohorts first so a user moved by this rollover can never be
     // re-evaluated in their destination cohort within the same rollover.
     const everyone = await this.prisma.user.findMany({
+      where: REAL_MEMBER,
       select: { id: true, leagueTier: true, weeklyLeaguePoints: true, lifetimeReputation: true },
     });
     const byCohort = new Map<string, typeof everyone>();
@@ -568,8 +569,8 @@ export class ScoringService {
 
     for (const booth of booths) {
       const [todayCount, prevCount] = await Promise.all([
-        this.prisma.user.count({ where: { orgUnitId: booth.id, createdAt: { gte: yesterday } } }),
-        this.prisma.user.count({ where: { orgUnitId: booth.id, createdAt: { gte: twoDaysAgo, lt: yesterday } } }),
+        this.prisma.user.count({ where: { orgUnitId: booth.id, createdAt: { gte: yesterday }, ...REAL_MEMBER } }),
+        this.prisma.user.count({ where: { orgUnitId: booth.id, createdAt: { gte: twoDaysAgo, lt: yesterday }, ...REAL_MEMBER } }),
       ]);
       if (todayCount >= 2 && prevCount > 0 && todayCount >= prevCount * 2) {
         const title = `🚀 Volunteer Surge: ${booth.name} — ${todayCount} new joiners today!`;

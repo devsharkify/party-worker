@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseBoolPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
@@ -38,8 +38,8 @@ export class PannaController {
   setKnows(
     @CurrentUser() user: AuthUser,
     @Param("voterId") voterId: string,
-    @Body() body: { knowsPersonally: boolean },
+    @Body("knowsPersonally", ParseBoolPipe) knowsPersonally: boolean,
   ) {
-    return this.panna.setKnowsPersonally(user, voterId, body.knowsPersonally === true);
+    return this.panna.setKnowsPersonally(user, voterId, knowsPersonally);
   }
 }

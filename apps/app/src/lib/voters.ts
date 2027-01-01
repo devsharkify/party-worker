@@ -7,6 +7,8 @@ export type VotingStatus = "unmarked" | "green" | "yellow" | "red";
 
 export interface Voter {
   id: string;
+  /** Missing in lists saved on the phone by an older app. */
+  boothId?: string;
   epicNo: string | null;
   serialNo: string | number | null;
   nameEn: string;

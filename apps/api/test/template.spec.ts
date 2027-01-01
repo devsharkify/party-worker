@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { describe, expect, it } from "vitest";
 import {
   AI_LABEL_MIN_AREA,
@@ -83,8 +85,16 @@ describe("text fitting", () => {
     expect(lines.length * fontSize * LINE_HEIGHT).toBeLessThanOrEqual(81);
   });
 
-  it("does not count Telugu vowel signs as width", () => {
-    expect(guessTextWidth("కి", 10)).toBeCloseTo(guessTextWidth("క", 10));
+  it("guesses the width of a name on a phone close to the real one, and not too small", () => {
+    GlobalFonts.registerFromPath(join(__dirname, "../assets/fonts/AnekTelugu-ExtraBold.ttf"), "Real width");
+    const ctx = createCanvas(10, 10).getContext("2d");
+    ctx.font = '800 100px "Real width"';
+    const names = ["VENKATA NARASIMHA", "Mohammed Wajid", "Booth President", "వెంకట నరసింహ", "సూర్యాపేట", "మహబూబ్\u200cనగర్", "భూపాలపల్లి", "శ్రీనివాస్ రెడ్డి", "కృష్ణమూర్తి", "జూబ్లీహిల్స్ మండలం", "లక్ష్మీనారాయణ"];
+    for (const name of names) {
+      const ratio = guessTextWidth(name, 100) / ctx.measureText(name).width;
+      expect(ratio, name).toBeGreaterThanOrEqual(1);
+      expect(ratio, name).toBeLessThan(1.2);
+    }
   });
 });
 

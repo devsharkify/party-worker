@@ -307,7 +307,8 @@ describe("sendPost", () => {
 });
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
-describe("the worker's own media", () => {
+// The first drawing loads the fonts and pictures, which is slow on a busy computer.
+describe("the worker's own media", { timeout: 30_000 }, () => {
   let server: Server;
   let base = "";
   const dir = mkdtempSync(join(tmpdir(), "autopub-test-"));
@@ -345,6 +346,18 @@ describe("the worker's own media", () => {
     const { size, rgb } = await colourAt(jpeg, 540, 500);
     expect(size).toEqual([1080, 1350]);
     expect(rgb[1]).toBeGreaterThan(200);
+  });
+
+  it("writes normal and bold text in different fonts", async () => {
+    const box = { x: 0, y: 0.4, w: 1, h: 0.2, fontSize: 200, color: "#000000", kind: "text" as const, text: "myTRS" };
+    const ink = async (bold: boolean) => {
+      const picture = await loadImage(await (await real()).makeWorkerPicture(input({ ...DEFAULT_TEMPLATE, zones: [{ ...box, id: "t", bold }] as never }, "green.png")));
+      const ctx = createCanvas(picture.width, picture.height).getContext("2d");
+      ctx.drawImage(picture, 0, 0);
+      const { data } = ctx.getImageData(0, 0, picture.width, picture.height);
+      return data.filter((v, i) => i % 4 === 1 && v < 100).length;
+    };
+    expect(await ink(true)).toBeGreaterThan((await ink(false)) * 1.05);
   });
 
   it("refuses a small file that would unpack to gigabytes", async () => {

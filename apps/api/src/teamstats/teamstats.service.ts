@@ -12,6 +12,7 @@ import type {
   TeamTopPerformer,
   UnitRank,
 } from "./teamstats.types";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 
 /** Roles that may view team dashboards (mirrors @pw/shared LEADER_ROLES, kept local). */
 const LEADER_ROLES: Role[] = [
@@ -69,7 +70,7 @@ export class TeamStatsService {
 
     // Subtree rooted at the target unit (inclusive) and the members within it.
     const ids = await this.org.getDescendantIds(targetUnitId);
-    const memberWhere = { orgUnitId: { in: ids } };
+    const memberWhere = { orgUnitId: { in: ids }, ...REAL_MEMBER };
     const sevenDaysAgo = new Date(Date.now() - ACTIVE_WINDOW_MS);
 
     const [
@@ -199,7 +200,7 @@ export class TeamStatsService {
       }),
     );
     const members = await this.prisma.user.findMany({
-      where: { orgUnitId: { in: [...unitToChild.keys()] } },
+      where: { orgUnitId: { in: [...unitToChild.keys()] }, ...REAL_MEMBER },
       select: { orgUnitId: true, lastActiveAt: true, weeklyLeaguePoints: true },
     });
 
@@ -241,6 +242,7 @@ export class TeamStatsService {
     const rows = await this.prisma.user.findMany({
       where: {
         orgUnitId: { in: ids },
+        ...REAL_MEMBER,
         OR: [{ lastActiveAt: { lt: cutoff } }, { lastActiveAt: null }],
       },
       select: {

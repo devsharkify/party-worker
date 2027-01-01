@@ -57,6 +57,8 @@ export interface PosterPictures {
 
 export interface DrawOptions {
   fontFamily: string;
+  /** Where the bold letters have a name of their own, as on the server. */
+  boldFontFamily?: string;
   /** Leave the space behind the design see-through, for laying it over a video. */
   transparent?: boolean;
 }
@@ -113,7 +115,7 @@ function drawZone(
   if (zone.kind !== "box" && !text) return;
   paintBackground(ctx, zone, box);
   paintBorder(ctx, zone, box);
-  if (text) drawText(ctx, zone, box, text, options.fontFamily);
+  if (text) drawText(ctx, zone, box, text, (zone.bold && options.boldFontFamily) || options.fontFamily);
 }
 
 function windowPath(ctx: PosterContext, { w, h, radius }: MediaWindow) {

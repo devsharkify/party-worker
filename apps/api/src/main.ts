@@ -12,7 +12,7 @@ import { AppModule } from "./app.module";
 import { UPLOAD_PART_BYTES } from "@pw/shared";
 import { loadEnv, isProdLike } from "./config/env";
 import { allowedOrigins } from "./config/cors";
-import { applyBodyLimits } from "./config/body-limits";
+import { applyBodyLimits, applyEmptyBody } from "./config/body-limits";
 import { AllExceptionsFilter } from "./common/prisma-exception.filter";
 
 async function bootstrap() {
@@ -23,6 +23,7 @@ async function bootstrap() {
     new FastifyAdapter({ trustProxy: true }),
   );
   applyBodyLimits(app.getHttpAdapter().getInstance());
+  applyEmptyBody(app.getHttpAdapter().getInstance());
 
   // Baseline security headers on every response. Hand-rolled (no helmet dep).
   const isProd = isProdLike(env); // HSTS + secure headers for prod + staging

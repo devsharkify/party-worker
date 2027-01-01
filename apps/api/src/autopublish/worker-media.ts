@@ -15,6 +15,7 @@ import { assetPath } from "../common/asset-path";
 import { convertVideo, designArgs, detectDemuxer, probeVideo } from "../uploads/video-tools";
 
 const FONT = "Anek Telugu";
+const BOLD_FONT = "Anek Telugu Bold";
 const FETCH_TIMEOUT_MS = 120_000;
 const MAX_PICTURE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
@@ -37,7 +38,9 @@ export interface WorkerMediaInput {
 let hasFonts = false;
 function loadFonts() {
   if (hasFonts) return;
-  for (const weight of ["Medium", "ExtraBold"]) GlobalFonts.registerFromPath(assetPath(`fonts/AnekTelugu-${weight}.ttf`), FONT);
+  // Under one name, the last file would be used for every weight.
+  GlobalFonts.registerFromPath(assetPath("fonts/AnekTelugu-Medium.ttf"), FONT);
+  GlobalFonts.registerFromPath(assetPath("fonts/AnekTelugu-ExtraBold.ttf"), BOLD_FONT);
   hasFonts = true;
 }
 
@@ -94,6 +97,7 @@ function draw(input: WorkerMediaInput, pictures: PosterPictures, transparent: bo
   const canvas = createCanvas(input.template.canvasWidth, input.template.canvasHeight);
   drawPoster(canvas.getContext("2d") as unknown as PosterContext, input.template, input.person, pictures, {
     fontFamily: `"${FONT}"`,
+    boldFontFamily: `"${BOLD_FONT}"`,
     transparent,
   });
   return canvas;

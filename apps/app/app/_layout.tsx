@@ -19,6 +19,7 @@ import { LanguageSync } from "../src/components/LanguageSync";
 import { ScreenHeader } from "../src/components/ScreenHeader";
 import { colors, fontFamily, fontWeight, radius, shadow } from "../src/theme";
 import { useHandleDeepLink } from "../src/lib/deeplink";
+import { useOpenFromPush } from "../src/lib/push-open";
 import { startDutyPings, stopDutyPings, type FieldMe } from "../src/lib/field";
 
 /**
@@ -326,6 +327,7 @@ function FieldDutyResume() {
 /** Inner component rendered inside the navigator so useRouter() is available. */
 function AppNavigator() {
   useHandleDeepLink();
+  useOpenFromPush();
   return (
     <>
       <OnboardingGuard />

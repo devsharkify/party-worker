@@ -198,7 +198,10 @@ const OUTLINE_STEPS = Array.from({ length: 12 }, (_, i) => {
 function ZoneText({ zone, text, w, h, scale }: { zone: TemplateZone; text: string; w: number; h: number; scale: number }) {
   const pad = zone.background || zone.borderWidth ? Math.min(w, h) * 0.12 : 0;
   const stroke = zone.strokeColor ? (zone.strokeWidth ?? 0) * scale : 0;
-  const { lines, fontSize } = fitText(text, w - pad * 2 - stroke, h, (zone.fontSize ?? 40) * scale, guessTextWidth);
+  // Sized on the full design, so a small preview breaks its lines exactly like the finished picture.
+  const fitted = fitText(text, (w - pad * 2 - stroke) / scale, h / scale, zone.fontSize ?? 40, guessTextWidth);
+  const lines = fitted.lines;
+  const fontSize = fitted.fontSize * scale;
   const align = zone.align ?? "center";
   // React Native cannot outline letters, so copies in the outline colour are laid around them.
   const copies = stroke ? OUTLINE_STEPS.map(([x, y]) => ({ x: (x * stroke) / 2, y: (y * stroke) / 2, color: zone.strokeColor, first: undefined })) : [];

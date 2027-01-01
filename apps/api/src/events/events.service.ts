@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
 import { isCheckInOpen, MAX_LEADER_EVENTS_PER_DAY, MAX_PAID_CHECK_INS_PER_DAY } from "@pw/shared";
 import type {
@@ -21,6 +21,8 @@ import { EventPlanService } from "./event-plan.service";
 import { isGlobalRole, OrgService } from "../org/org.service";
 import type { AuthUser } from "../auth/auth.types";
 import { isOwnMedia, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage.provider";
+import { eventPhotoFolder } from "../event-photos/photo-folder";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 
 /** Points credited for a QR-verified event check-in (single source of truth in @pw/shared). */
 const CHECKIN_POINTS = SCORING.EVENT_CHECKIN;
@@ -56,6 +58,8 @@ function haversineMetres(lat1: number, lng1: number, lat2: number, lng2: number)
 
 @Injectable()
 export class EventsService {
+  private readonly log = new Logger(EventsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scoring: ScoringService,
@@ -93,7 +97,7 @@ export class EventsService {
       item.canManage ? this.prisma.eventTask.findMany({ where: { eventId: id }, orderBy: { createdAt: "asc" } }) : [],
       this.prisma.newsItem.findMany({ where: { eventId: id, status: "published" }, orderBy: { publishedAt: "desc" }, take: 20 }),
       this.photosOf([id], MAX_PHOTOS),
-      this.prisma.user.count({ where: area ? { orgUnitId: { in: area } } : {} }),
+      this.prisma.user.count({ where: { ...REAL_MEMBER, ...(area ? { orgUnitId: { in: area } } : {}) } }),
     ]);
     return {
       ...item,
@@ -245,6 +249,11 @@ export class EventsService {
       this.prisma.newsItem.deleteMany({ where: { eventId: id } }),
       this.prisma.event.delete({ where: { id } }),
     ]);
+    try {
+      await this.storage.removeFolder(eventPhotoFolder(id));
+    } catch (e) {
+      this.log.error(`Remove the album files of event ${id} by hand: ${(e as Error).message}`);
+    }
   }
 
   /** Upsert the viewer's RSVP for an event. */

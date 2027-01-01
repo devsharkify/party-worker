@@ -93,13 +93,14 @@ const s = StyleSheet.create({
     ...shadow,
   },
   btn: {
-    height: 54,
+    minHeight: 54,
+    paddingVertical: 8,
     borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 20,
   },
-  btnText: { color: "#fff", fontSize: 17, fontWeight: "700", fontFamily, lineHeight: lh(17) },
+  btnText: { color: "#fff", textAlign: "center", fontSize: 17, fontWeight: "700", fontFamily, lineHeight: lh(17) },
   pill: {
     alignSelf: "flex-start",
     paddingHorizontal: 10,

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, ParseBoolPipe, Post, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
@@ -18,8 +18,8 @@ export class FieldController {
   }
 
   @Post("duty")
-  setDuty(@CurrentUser() user: AuthUser, @Body() body: { onDuty: boolean }) {
-    return this.field.setDuty(user, body.onDuty === true);
+  setDuty(@CurrentUser() user: AuthUser, @Body("onDuty", ParseBoolPipe) onDuty: boolean) {
+    return this.field.setDuty(user, onDuty);
   }
 
   @Get("me")

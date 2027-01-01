@@ -34,6 +34,7 @@ interface DrawerItem {
 const ITEMS: DrawerItem[] = [
   { label: "Updates", labelTe: "అప్‌డేట్లు", icon: "bell", href: "/(tabs)/updates" },
   { label: "Grievances", labelTe: "ఫిర్యాదులు", icon: "alert-circle", href: "/(tabs)/grievances" },
+  { label: "Elections", labelTe: "ఎన్నికలు", icon: "check-square", href: "/elections" },
   { label: "Voter Roll", labelTe: "ఓటర్ల జాబితా", icon: "list", href: "/voters" },
   { label: "Ready for you", labelTe: "మీ కోసం సిద్ధం", icon: "send", href: "/ready-posts" },
   { label: "My Videos", labelTe: "నా వీడియోలు", icon: "film", href: "/my-videos" },

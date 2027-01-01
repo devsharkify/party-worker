@@ -87,12 +87,19 @@ export class AccountDeletionService {
   /** The app writes member names into two kinds of news: the weekly champion and event photos. */
   private async removeNameFromNews(tx: Prisma.TransactionClient, user: { id: string; name: string; orgUnitId: string }): Promise<void> {
     if (!user.name.trim()) return;
+    // Only the exact places the app wrote the name, so "Ravi" leaving never changes "Ravi Kumar".
+    const champion = `ఛాంపియన్: ${user.name}`;
     await tx.$executeRaw`
-      UPDATE "NewsItem" SET "title" = replace("title", ${user.name}, 'కార్యకర్త'), "body" = replace("body", ${user.name}, 'కార్యకర్త')
-      WHERE "handle" = '@WotW' AND "orgUnitId" = ${user.orgUnitId}`;
-    await tx.$executeRaw`
-      UPDATE "NewsItem" SET "body" = replace("body", ${user.name}, 'a party worker')
-      WHERE "handle" = '@EventLive' AND "eventId" IN (SELECT "eventId" FROM "CheckIn" WHERE "userId" = ${user.id})`;
+      UPDATE "NewsItem" SET "title" = left("title", -length(${user.name})) || 'కార్యకర్త',
+        "body" = 'కార్యకర్త' || substr("body", length(${user.name}) + 1)
+      WHERE "handle" = '@WotW' AND "orgUnitId" = ${user.orgUnitId}
+        AND right("title", length(${champion})) = ${champion} AND starts_with("body", ${`${user.name} ఈ వారం `})`;
+    // "TRS workers showed up strong: A, B, C and more."
+    for (const [before, after] of [[": ", ", "], [", ", ", "], [", ", " and more."]]) {
+      await tx.$executeRaw`
+        UPDATE "NewsItem" SET "body" = replace("body", ${before + user.name + after}, ${`${before}a party worker${after}`})
+        WHERE "handle" = '@EventLive' AND "eventId" IN (SELECT "eventId" FROM "CheckIn" WHERE "userId" = ${user.id})`;
+    }
   }
 
   private async handOverRecords(
@@ -114,6 +121,7 @@ export class AccountDeletionService {
     await tx.voterImport.updateMany({ where: { uploadedById: userId }, data: { uploadedById: heir } });
     await tx.pannaAssignment.updateMany({ where: { assignedById: userId }, data: { assignedById: heir } });
     await tx.contact.updateMany({ where: { registeredById: userId }, data: { registeredById: heir } });
+    await tx.electionContact.updateMany({ where: { workerId: userId }, data: { workerId: heir } });
     await tx.grievance.updateMany({ where: { filedById: userId }, data: { filedById: heir } });
     await tx.creative.updateMany({ where: { createdById: userId }, data: { createdById: heir } });
     await tx.creative.updateMany({ where: { submittedById: userId }, data: { submittedById: heir } });

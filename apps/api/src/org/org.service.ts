@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import type { OrgUnitNode, OrgUnitType, Role } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 
 export interface OrgRow {
   id: string;
@@ -49,8 +50,8 @@ export class OrgService {
     return all as OrgRow[];
   }
 
-  /** All org unit ids in the subtree rooted at orgUnitId (inclusive). */
-  async getDescendantIds(orgUnitId: string): Promise<string[]> {
+  /** All org unit ids in the subtrees rooted at these units (inclusive). */
+  async getDescendantIds(...orgUnitIds: string[]): Promise<string[]> {
     const all = await this.rows();
     const childrenOf = new Map<string, string[]>();
     for (const r of all) {
@@ -61,7 +62,7 @@ export class OrgService {
       }
     }
     const out: string[] = [];
-    const stack = [orgUnitId];
+    const stack = [...orgUnitIds];
     while (stack.length) {
       const id = stack.pop()!;
       out.push(id);
@@ -173,6 +174,7 @@ export class OrgService {
     }
     const memberGroups = await this.prisma.user.groupBy({
       by: ["orgUnitId"],
+      where: REAL_MEMBER,
       _count: { _all: true },
     });
     for (const g of memberGroups) directMembers.set(g.orgUnitId, g._count._all);

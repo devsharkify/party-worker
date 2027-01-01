@@ -9,6 +9,12 @@ import {
 import { Prisma } from "@prisma/client";
 import type { FastifyReply } from "fastify";
 
+/** Fastify's own refusals, such as an upload without a file, carry their status with them. */
+function isRefusedByFastify(e: unknown): e is Error & { statusCode: number } {
+  const { code, statusCode } = (e ?? {}) as { code?: unknown; statusCode?: unknown };
+  return e instanceof Error && typeof code === "string" && code.startsWith("FST_") && typeof statusCode === "number" && statusCode >= 400 && statusCode < 500;
+}
+
 /**
  * Global exception filter. Maps Prisma errors to correct HTTP status codes
  * (so a missing record returns 404, not a leaked 500) and shapes every error
@@ -62,6 +68,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     } else if (exception instanceof Prisma.PrismaClientValidationError) {
       status = HttpStatus.BAD_REQUEST;
       message = "Invalid data sent to the database.";
+    } else if (isRefusedByFastify(exception)) {
+      status = exception.statusCode;
+      message = exception.message;
     } else {
       // Unknown / unexpected — log the real error, return a generic message.
       this.log.error(

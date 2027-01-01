@@ -40,6 +40,7 @@ import { SubmissionsSection } from "../src/submissions-section";
 import { TRSLogo } from "../src/TRSLogo";
 import { BulkImport } from "../src/bulk-import";
 import { VotersSection } from "../src/voters-section";
+import { ElectionsSection } from "../src/elections-section";
 import { BoothHealthSection } from "../src/booth-health-section";
 import { LoadError } from "../src/load-error";
 import { CERT_ID_PLACEHOLDER, isValidCertId } from "../src/cert-id";
@@ -76,6 +77,7 @@ const NAV_LABELS: Record<string, { en: string; te: string }> = {
   wagroups:       { en: "WA Groups",              te: "WA గ్రూపులు" },
   canvassing:     { en: "Canvassing",             te: "క్యాన్వాసింగ్" },
   voters:         { en: "Voters",                 te: "ఓటర్లు" },
+  elections:      { en: "Elections",              te: "ఎన్నికలు" },
   boothhealth:    { en: "Booth Health",            te: "బూత్ హెల్త్" },
 };
 
@@ -240,12 +242,13 @@ type Section =
   | "wagroups"
   | "canvassing"
   | "voters"
-  | "boothhealth";
+  | "boothhealth"
+  | "elections";
 
 const NAV: { title: { en: string; te: string }; items: Section[] }[] = [
   { title: { en: "", te: "" }, items: ["overview"] },
   { title: { en: "People", te: "సభ్యులు" }, items: ["people", "organization"] },
-  { title: { en: "Field work", te: "క్షేత్ర పని" }, items: ["voters", "canvassing", "boothhealth", "boothtasks", "grievances", "events"] },
+  { title: { en: "Field work", te: "క్షేత్ర పని" }, items: ["elections", "voters", "canvassing", "boothhealth", "boothtasks", "grievances", "events"] },
   { title: { en: "Content", te: "కంటెంట్" }, items: ["studio", "submissions", "templates", "news", "polls"] },
   { title: { en: "Outreach", te: "ప్రచారం" }, items: ["missions", "broadcast", "wagroups", "crisis", "opposition"] },
   { title: { en: "Results", te: "ఫలితాలు" }, items: ["analytics"] },
@@ -381,6 +384,7 @@ function Dashboard() {
         {section === "wagroups" ? <WaGroupsSection /> : null}
         {section === "canvassing" ? <CanvassingSection /> : null}
         {section === "voters" ? <VotersSection /> : null}
+        {section === "elections" ? <ElectionsSection /> : null}
         {section === "boothhealth" ? <BoothHealthSection /> : null}
       </main>
     </div>

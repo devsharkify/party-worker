@@ -10,6 +10,7 @@ import {
 import { PrismaService } from "../prisma/prisma.service";
 import { isGlobalRole, OrgService, rollUpCounts, type OrgRow } from "../org/org.service";
 import type { AuthUser } from "../auth/auth.types";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 
 const DAY_MS = 24 * 3600_000;
 const ACTIVE_DAYS = 7;
@@ -76,7 +77,7 @@ export class LeagueService {
     // The top unit holds everyone, and listing every booth would exceed the database's limit.
     const inArea = target.parentId === null ? {} : { orgUnitId: { in: descendantsOf(units, target.id) } };
     const [people, active, events] = await Promise.all([
-      this.prisma.user.groupBy({ by: ["orgUnitId"], where: inArea, _count: { _all: true }, _sum: { weeklyLeaguePoints: true } }),
+      this.prisma.user.groupBy({ by: ["orgUnitId"], where: { ...inArea, ...REAL_MEMBER }, _count: { _all: true }, _sum: { weeklyLeaguePoints: true } }),
       this.prisma.user.groupBy({
         by: ["orgUnitId"],
         where: { ...inArea, lastActiveAt: { gte: new Date(Date.now() - ACTIVE_DAYS * DAY_MS) } },
@@ -120,7 +121,7 @@ export class LeagueService {
 
   private async membersOf(unit: OrgRow): Promise<LeagueMember[]> {
     const people = await this.prisma.user.findMany({
-      where: { orgUnitId: unit.id },
+      where: { orgUnitId: unit.id, ...REAL_MEMBER },
       select: { id: true, name: true, photoUrl: true, role: true, weeklyLeaguePoints: true },
       orderBy: [{ weeklyLeaguePoints: "desc" }, { createdAt: "asc" }],
       take: MAX_MEMBERS,

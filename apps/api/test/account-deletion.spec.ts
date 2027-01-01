@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountDeletionService } from "../src/users/account-deletion.service";
 import { deleteAccountPage, privacyPage } from "../src/legal/legal-pages";
 
-const HANDED_OVER = ["voterChange", "voterContact", "voterSurvey", "voterImport", "pannaAssignment", "contact", "grievance", "creative", "payment"];
+const HANDED_OVER = ["voterChange", "voterContact", "voterSurvey", "voterImport", "pannaAssignment", "contact", "electionContact", "grievance", "creative", "payment"];
 
 function setup({ role = "worker", phone = "+919000000004", admins = 2, channels = [] as string[], shared = 0, provider = "postiz" } = {}) {
   const prisma: any = {

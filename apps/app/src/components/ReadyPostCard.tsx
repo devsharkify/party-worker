@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import { DEFAULT_TEMPLATE, type ReadyPost, type ReadyPostAccount } from "@pw/shared";
 import { useAuth } from "../auth/auth-context";
+import { ApiError } from "../lib/api-error";
 import { colors, fontFamily, lh, radius } from "../theme";
 import { Poster } from "./Poster";
 import { PrimaryButton } from "./ui";
@@ -25,17 +26,20 @@ const L = {
   failed: { te: "పోస్ట్ అవ్వలేదు. మళ్లీ ప్రయత్నించండి.", en: "Did not go up. Try again." },
   posted: { te: "సరే! మీ పోస్ట్ వరుసలో ఉంది.", en: "Done! Your post is in line." },
   skipped: { te: "ఈ పోస్ట్ తీసివేశాం.", en: "Post removed." },
+  stale: { te: "ఈ పోస్ట్ మారింది. తాజా వివరాలు చూపిస్తున్నాం.", en: "This post has changed. Showing the latest." },
   cancelled: { te: "రద్దు చేశాం. ఇప్పటికే పోస్ట్ అయినవి అలాగే ఉంటాయి.", en: "Cancelled. Anything already online stays there." },
 };
 
 const accountName = (a: ReadyPostAccount) => `${a.platform === "instagram" ? "Instagram" : "YouTube"}${a.handle ? ` · ${a.handle}` : ""}`;
 
 /** One post from the digital team. Nothing goes out until the worker taps Post here. */
-export function ReadyPostCard({ post, isOpen, onOpen, onChanged }: {
+export function ReadyPostCard({ post, isOpen, onOpen, onChanged, onStale }: {
   post: ReadyPost;
   isOpen: boolean;
   onOpen: () => void;
   onChanged: (posts: ReadyPost[]) => void;
+  /** The office took the post back, or it is already going up. */
+  onStale: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === "en" ? "en" : "te";
@@ -57,7 +61,12 @@ export function ReadyPostCard({ post, isOpen, onOpen, onChanged }: {
       toast.success(done);
       onChanged(posts);
     } catch (e) {
-      toast.error((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) {
+        toast.info(L.stale[lang]);
+        onStale();
+      } else {
+        toast.error((e as Error).message);
+      }
     } finally {
       setBusy(undefined);
     }

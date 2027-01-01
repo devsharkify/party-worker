@@ -1,10 +1,7 @@
 import type { Voter } from "./voters";
 
-/**
- * Text a worker sends a voter before polling day: where to vote and which line
- * to look for. No party name, symbol or appeal: unofficial slips must be plain.
- */
-export function voterSlipText(v: Voter, boothName: string | null, lang: "te" | "en"): string {
+/** What a slip says, in order; empty details are left out. */
+export function voterSlipRows(v: Voter, boothName: string | null, lang: "te" | "en"): Array<[string, string]> {
   const te = lang === "te";
   const rows: Array<[string, string | number | null]> = [
     [te ? "పేరు" : "Name", te && v.nameTe ? v.nameTe : v.nameEn],
@@ -13,12 +10,21 @@ export function voterSlipText(v: Voter, boothName: string | null, lang: "te" | "
     [te ? "భాగం నంబర్" : "Part no.", v.partNo],
     [te ? "సీరియల్ నంబర్" : "Serial no.", v.serialNo],
   ];
+  return rows.flatMap(([label, value]) => (value === null || value === "" ? [] : [[label, String(value)] as [string, string]]));
+}
+
+/**
+ * Text a worker sends a voter before polling day: where to vote and which line
+ * to look for. No party name, symbol or appeal: unofficial slips must be plain.
+ */
+export function voterSlipText(v: Voter, boothName: string | null, lang: "te" | "en"): string {
+  const te = lang === "te";
   const note = te
     ? "ఓటు వేయడానికి గుర్తింపు కార్డు తీసుకెళ్లండి. వివరాలు voters.eci.gov.in లో సరిచూసుకోండి."
     : "Carry a photo ID to vote. Please check these details at voters.eci.gov.in.";
   return [
     te ? "🗳️ ఓటరు వివరాలు" : "🗳️ Voter details",
-    ...rows.filter(([, value]) => value !== null && value !== "").map(([label, value]) => `${label}: ${value}`),
+    ...voterSlipRows(v, boothName, lang).map(([label, value]) => `${label}: ${value}`),
     "",
     note,
   ].join("\n");

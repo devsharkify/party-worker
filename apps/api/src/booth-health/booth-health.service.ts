@@ -3,6 +3,7 @@ import { LEADER_ROLES, type Role } from "@pw/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { OrgService } from "../org/org.service";
 import type { AuthUser } from "../auth/auth.types";
+import { REAL_MEMBER } from "../users/account-deletion.service";
 
 /**
  * Booth-health command dashboard — the leader's decision engine. Every metric
@@ -107,7 +108,7 @@ export class BoothHealthService {
         this.prisma.voter.count({ where: { boothId, votingStatus: "green" } }),
         this.prisma.voter.count({ where: { boothId, isVoted: true } }),
         this.prisma.pannaAssignment.count({ where: { boothId } }),
-        this.prisma.user.count({ where: { orgUnitId: boothId } }),
+        this.prisma.user.count({ where: { orgUnitId: boothId, ...REAL_MEMBER } }),
         this.prisma.user.count({ where: { orgUnitId: boothId, lastActiveAt: { gte: activeSince } } }),
         this.prisma.voterSurvey.count({ where: { boothId } }),
       ]);

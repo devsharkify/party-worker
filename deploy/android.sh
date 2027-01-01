@@ -18,6 +18,8 @@ if [ -e "$BUILD_DIR" ] && [ ! -f "$BUILD_DIR/.mytrs-build" ]; then
 fi
 mkdir -p "$BUILD_DIR" "$OUT"
 touch "$BUILD_DIR/.mytrs-build"
+# Screens that were removed or renamed since the last build must not stay in the app.
+rm -rf "$BUILD_DIR/apps/app/app" "$BUILD_DIR/apps/app/src" "$BUILD_DIR/packages/shared/src" "$BUILD_DIR/packages/shared/dist"
 git ls-files -co --exclude-standard | while IFS= read -r f; do if [ -f "$f" ]; then printf '%s\n' "$f"; fi; done |
   tar -cf - -T - | tar -xf - -C "$BUILD_DIR"
 

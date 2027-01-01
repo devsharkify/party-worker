@@ -89,7 +89,7 @@ export class AdminService {
       events,
       top,
     ] = await this.prisma.$transaction([
-      this.prisma.user.count({ where: { role: "worker" } }),
+      this.prisma.user.count({ where: { role: "worker", ...REAL_MEMBER } }),
       this.prisma.user.count({ where: { membershipActive: true } }),
       this.prisma.creative.count(),
       this.prisma.creative.count({ where: { published: true } }),
@@ -98,6 +98,7 @@ export class AdminService {
       this.prisma.reachEvent.aggregate({ _sum: { uniqueCount: true } }),
       this.prisma.event.count(),
       this.prisma.user.findMany({
+        where: REAL_MEMBER,
         orderBy: [{ weeklyLeaguePoints: "desc" }, { lifetimeReputation: "desc" }],
         take: 5,
         select: { id: true, name: true, tier: true, weeklyLeaguePoints: true },

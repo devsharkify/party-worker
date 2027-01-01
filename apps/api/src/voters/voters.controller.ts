@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseBoolPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import type { AuthUser } from "../auth/auth.types";
@@ -98,9 +98,9 @@ export class VotersController {
   setGrant(
     @CurrentUser() user: AuthUser,
     @Param("userId") userId: string,
-    @Body() body: { enabled: boolean },
+    @Body("enabled", ParseBoolPipe) isEnabled: boolean,
   ) {
-    return this.voters.setGrant(user, userId, body.enabled === true);
+    return this.voters.setGrant(user, userId, isEnabled);
   }
 
   @Get("access-logs")

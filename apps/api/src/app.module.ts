@@ -49,6 +49,8 @@ import { FieldModule } from "./field/field.module";
 import { PannaModule } from "./panna/panna.module";
 import { BoothHealthModule } from "./booth-health/booth-health.module";
 import { ManifestoModule } from "./manifesto/manifesto.module";
+import { ElectionsModule } from "./elections/elections.module";
+import { EventPhotosModule } from "./event-photos/event-photos.module";
 import { AppController } from "./app.controller";
 
 @Module({
@@ -102,6 +104,8 @@ import { AppController } from "./app.controller";
     PannaModule,
     BoothHealthModule,
     ManifestoModule,
+    ElectionsModule,
+    EventPhotosModule,
   ],
   controllers: [AppController, LegalController],
 })

@@ -7,12 +7,14 @@ import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { Skeleton as MotiSkeleton } from "moti/skeleton";
-import type { FeedItem, MissionView, ReadyPost, UserPublic } from "@pw/shared";
+import type { ElectionView, FeedItem, MissionView, ReadyPost, UserPublic } from "@pw/shared";
 import { useApi } from "../../src/hooks";
 import { useAuth } from "../../src/auth/auth-context";
 import { StateView } from "../../src/components/StateView";
 import { RemoteImage } from "../../src/components/RemoteImage";
 import { BannerShareModal } from "../../src/components/BannerShareModal";
+import { ElectionCard } from "../../src/components/election/ElectionCard";
+import { daysLeft } from "../../src/components/election/election-text";
 import { MissionBanner } from "../../src/components/MissionBanner";
 import { colors, fontFamily, lh, radius, shadowLg } from "../../src/theme";
 import { useIsOnline } from "../../src/lib/offline";
@@ -200,8 +202,10 @@ export default function Feed() {
   const router = useRouter();
   const { user } = useAuth();
   const { data, loading, refreshing, error, reload, refresh } = useApi<FeedItem[]>("/feed");
+  const { data: elections } = useApi<ElectionView[]>("/elections");
+  const nextElection = elections?.find((e) => !e.pollDate || daysLeft(e.pollDate) >= 0);
   const { data: missions } = useApi<MissionView[]>("/missions");
-  const { data: readyPosts } = useApi<ReadyPost[]>("/ready-posts");
+  const { data: readyPosts, refresh: refreshReadyPosts } = useApi<ReadyPost[]>("/ready-posts");
   const { data: crisisAlerts } = useApi<{ id: string; title: string; message: string }[]>("/crisis/active");
   const isOnline = useIsOnline();
 
@@ -298,7 +302,10 @@ export default function Feed() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={refresh}
+            onRefresh={() => {
+              void refresh();
+              void refreshReadyPosts();
+            }}
             tintColor={colors.primary}
             colors={[colors.primary]}
           />
@@ -307,6 +314,7 @@ export default function Feed() {
           <>
             <HomeHeader user={user} te={te} />
             {readyPosts ? <ReadyPostsLink posts={readyPosts} te={te} /> : null}
+            {nextElection ? <View style={st.election}><ElectionCard election={nextElection} isTelugu={te} /></View> : null}
             {missions && missions.length > 0 ? <MissionBanner missions={missions} /> : null}
             <PostersTitle count={items.length} te={te} />
           </>
@@ -470,6 +478,7 @@ const st = StyleSheet.create({
   shareText: { fontSize: 15, fontWeight: "700", color: colors.primary, fontFamily, lineHeight: lh(15) },
 
   // Empty state
+  election: { marginHorizontal: 16, marginTop: 16, marginBottom: 4 },
   emptyWrap: {
     alignItems: "center",
     paddingTop: 60,

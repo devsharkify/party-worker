@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Stack } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import type { ReadyPost } from "@pw/shared";
 import { useApi } from "../src/hooks";
@@ -24,6 +24,10 @@ export default function ReadyPosts() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === "en" ? "en" : "te";
   const { data, loading, refreshing, error, reload, refresh } = useApi<ReadyPost[]>("/ready-posts");
+  const { at } = useLocalSearchParams<{ at?: string }>();
+  useEffect(() => {
+    if (at) void refresh();
+  }, [at, refresh]);
   // The answer of a tap is newer than the list that was read before it.
   const [answer, setAnswer] = useState<{ after: ReadyPost[] | null; posts: ReadyPost[] }>();
   const [openId, setOpenId] = useState<string | null>();
@@ -53,6 +57,7 @@ export default function ReadyPosts() {
                 isOpen={post.creativeId === shownId}
                 onOpen={() => setOpenId(post.creativeId === shownId ? null : post.creativeId)}
                 onChanged={(next) => setAnswer({ after: data, posts: next })}
+                onStale={refresh}
               />
             ))}
           </ScrollView>

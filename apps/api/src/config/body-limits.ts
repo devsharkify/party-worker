@@ -14,6 +14,14 @@ export const LARGE_BODY_ROUTES: Record<string, number> = {
   "/org/members/import": 5 * MB,
 };
 
+/** A request that forgot its body is checked like an empty one and refused politely, not with a server error. */
+export function applyEmptyBody(fastify: FastifyInstance): void {
+  fastify.addHook("preHandler", (request, _reply, done) => {
+    if (request.method !== "GET" && !request.isMultipart?.() && request.body == null) request.body = {};
+    done();
+  });
+}
+
 /** Must run before Nest registers its routes (i.e. right after create()). */
 export function applyBodyLimits(fastify: FastifyInstance): void {
   fastify.addHook("onRoute", (route) => {

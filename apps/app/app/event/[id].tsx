@@ -8,6 +8,7 @@ import { isCheckInOpen, type EventDetail } from "@pw/shared";
 import { useAuth } from "../../src/auth/auth-context";
 import { useApi } from "../../src/hooks";
 import { EventCard } from "../../src/components/EventCard";
+import { EventAlbum } from "../../src/components/event/EventAlbum";
 import { GuestList } from "../../src/components/event/GuestList";
 import { EventNews } from "../../src/components/event/EventNews";
 import { TaskList } from "../../src/components/event/TaskList";
@@ -114,12 +115,14 @@ export default function EventPage() {
 
           {event.photoUrls.length > 0 ? (
             <View style={st.section}>
-              <Text style={st.heading}>{say("ఫోటోలు", "Photos")}</Text>
+              <Text style={st.heading}>{say("హాజరైనవారి ఫోటోలు", "Check-in photos")}</Text>
               <View style={st.photos}>
                 {event.photoUrls.map((uri) => <RemoteImage key={uri} uri={uri} width={PHOTO} height={PHOTO} radius={radius.sm} />)}
               </View>
             </View>
           ) : null}
+
+          <EventAlbum eventId={event.id} say={say} />
 
           <EventNews event={event} isTelugu={isTelugu} onChanged={reload} />
 
